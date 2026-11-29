@@ -55,7 +55,7 @@ Test: `python3 test_patch_autobooter.py` (a synthetic forwarder; set `AUTOBOOTER
 - Checked: each patched DOL disassembled with devkitPPC's `objdump`. In each, exactly the argument of the first `VIDEO_SetBlack` and the error call sites differ from the original
   (3 words, 2 in `nintendont_forwarder.dol`), the data section, the BSS range and the entry point are the same, and the routine calls `VIDEO_SetBlack` and `VIDEO_Flush` at the addresses the
   original `main` calls them at.
-- Not checked: that a patched forwarder boots. It was never run, not on a console and not in an emulator. The mechanism above is an inference.
+- Console: a Wii U ran the patched forwarder in a repaired Beyond Good & Evil package and the game started without the green band. That is one game on one console; no emulator run and no measurement of the video state exist, so the mechanism above is still an inference that the result supports.
 - The new text section sits at `0x80003800`, in the range retail DOLs use for their first text section. A loader that refuses it would show up as a WUP that does not start.
 
 ## Fixing a WUP built earlier
@@ -72,7 +72,7 @@ python3 macos/autobooter/fix_wup.py "/path/[WUP][NGC] Game" --work /some/scratch
 `--replace` moves the old package into the backup folder (same volume, instant), copies the fixed one in its place and compares sha256 of every file; to undo, move the folder back.
 `--out DIR` writes the fixed copy elsewhere and leaves the original alone. A package whose `main.dol` is not one of the five known autobooters is left alone. Needs `pycryptodome` and the app's tools
 (`--tools`, default the installed app); about three times the size of the game in free space for `--work`. Checked on Beyond Good & Evil: `WupValidator` accepts the result, `wit verify` is OK and the `main.dol`
-in the new image is the patched one. Not checked on a console.
+in the new image is the patched one, and the package starts on a console without the band.
 
 ## How to test it on the console (pass or fail)
 

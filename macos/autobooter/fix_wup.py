@@ -231,6 +231,8 @@ def tree_hashes(folder: Path) -> dict[str, str]:
     """sha256 of every file of a package."""
     out = {}
     for f in sorted(folder.iterdir()):
+        if f.name.startswith("._"):
+            continue  # AppleDouble files that macOS adds on exFAT and FAT volumes; not part of the package
         h = hashlib.sha256()
         with f.open("rb") as fin:
             for chunk in iter(lambda: fin.read(1 << 24), b""):
@@ -248,6 +250,8 @@ def replace(wup: Path, fixed: Path, backup: Path) -> None:
     expected = tree_hashes(fixed)
     wup.rename(kept)
     shutil.copytree(fixed, wup)
+    for junk in wup.glob("._*"):
+        junk.unlink()
     if tree_hashes(wup) != expected:
         raise RuntimeError(f"the copy in {wup} differs from the fixed package; the original is in {kept}")
 

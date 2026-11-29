@@ -62,7 +62,8 @@ Test: `python3 test_patch_autobooter.py` (a synthetic forwarder; set `AUTOBOOTER
 
 `fix_wup.py` does for a finished package what a new build would, without the game image or any key (the packages are encrypted with NUSPacker's public default title key): it
 decrypts the package, swaps `sys/main.dol` inside the disc image for the patched autobooter that matches the old one (by sha256), builds the image and the NFS again with the options the
-app uses for GameCube, packs the files again and puts back the old ticket and certificate. Only content `0000000E` and its hash in the TMD change; the rest of the package is byte for byte the same.
+app uses for GameCube, refreshes `code/rvlt.tmd` and `code/rvlt.tik` from the new image (the app does the same; a first version of this tool kept the old TMD, which no longer matched the new image,
+and that package went back to the Wii U menu on a console), packs the files again and puts back the old ticket and certificate. Only the contents of the disc image and of `code` change, with their hashes in the TMD.
 
 ```bash
 python3 macos/autobooter/fix_wup.py "/path/[WUP][NGC] Game" --work /some/scratch --replace "/path/_backup-autobooter-fix"

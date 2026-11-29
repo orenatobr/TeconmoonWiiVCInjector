@@ -195,6 +195,17 @@ def fix_one(wup: Path, out: Path, tools: Path, work: Path) -> None:
     run([str(wit), "copy", str(disc), "--dest", str(new_iso), "--iso", "-ovv", "--links"])
     shutil.rmtree(disc)
 
+    # The app copies the TMD and ticket of the image into code/rvlt.tmd and code/rvlt.tik, and the console checks the disc
+    # against them. The new image has a new H3 hash, so the old copies would no longer match it.
+    tik = work / "TIKTEMP"
+    run([str(wit), "extract", str(new_iso), "--psel", "data", "--psel", "-update", "--files", "+tmd.bin", "--files", "+ticket.bin",
+         "--dest", str(tik), "-vv1"])
+    for src, dst in (("tmd.bin", "rvlt.tmd"), ("ticket.bin", "rvlt.tik")):
+        target = build / "code" / dst
+        logger.info("%s %s", dst, "changed" if target.read_bytes() != (tik / src).read_bytes() else "unchanged")
+        shutil.copyfile(tik / src, target)
+    shutil.rmtree(tik)
+
     fw_copy = work / "fw-copy.img"
     shutil.copyfile(build / "code" / "fw.img", fw_copy)  # the tool patches fw.img; the package keeps its own, already patched
     run([str(nfs), "-enc", "-homebrew", "-passthrough", "-key", str(build / "code" / "htk.bin"), "-wiikey", str(key_file),

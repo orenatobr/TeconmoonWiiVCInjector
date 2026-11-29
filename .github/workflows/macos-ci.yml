@@ -27,6 +27,8 @@ jobs:
         run: WIIVC_UITEST=1 xvfb-run -a dotnet "$RUNNER_TEMP/app/TeconMoonWiiVCInjector.dll"
       - name: Nintendont per game settings parser (C)
         run: macos/nintendont-teconmoon/test-gamesettings.sh
+      - name: GameCube autobooter patcher
+        run: python3 macos/autobooter/test_patch_autobooter.py
       - name: Render both themes
         run: |
           mkdir -p "$RUNNER_TEMP/shots"

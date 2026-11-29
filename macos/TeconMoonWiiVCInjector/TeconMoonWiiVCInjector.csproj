@@ -14,6 +14,8 @@
   <ItemGroup>
     <!-- Teconmoon Nintendont build (boot.dol, meta.xml, icon.png). See ../nintendont-teconmoon/README.md. -->
     <None Include="Assets/nintendont-teconmoon/*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <!-- The GameCube WUP autobooters (the main.dol of a WUP), patched to leave the video alone. See ../autobooter/README.md. -->
+    <None Include="Assets/autobooter/*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Avalonia" Version="12.0.4" />

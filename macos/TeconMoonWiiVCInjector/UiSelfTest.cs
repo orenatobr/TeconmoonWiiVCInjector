@@ -526,6 +526,36 @@ E0000000 80008000 //end
             T("nintendont build: the shipped boot.dol keeps a PAL option the game settings ask for", System.Text.Encoding.ASCII.GetString(shippedDol).Contains("PAL disc: Force Progressive kept"));
             T("nintendont build: the shipped boot.dol applies a forced video mode from the game settings", System.Text.Encoding.ASCII.GetString(shippedDol).Contains("Game settings: Video mode"));
             T("nintendont build: the shipped boot.dol reads the per game settings file", System.Text.Encoding.ASCII.GetString(shippedDol).Contains("%s:/teconmoon/%s.ini"));
+            // --- the GameCube WUP autobooters (main.dol of a WUP) leave the video alone, see ../autobooter/README.md
+            var bootHashes = new Dictionary<string, string>
+            {
+                ["nintendont_default_autobooter.dol"] = "c7eeeb1e8cdde821e549b9c77222215b498dbf0883ae0c0162ea9c2cd9d2ab92",
+                ["nintendont_force_4_by_3_autobooter.dol"] = "55aae77604b5f164be6a2becb24a5d916302a2102415a0db537a8a334ec632c9",
+                ["nintendont_force_43_interlaced_autobooter.dol"] = "72395c79a1fc633a86baf6e6d680bad0932ea8ff7521ff9f044bda60d9f23d67",
+                ["nintendont_force_interlaced_autobooter.dol"] = "285ca86d48a5ae273cab3d32b37d06830dc9553c46de6a450b7b5710a36c3597",
+                ["nintendont_forwarder.dol"] = "334bec77c75fdf7bceabc0e4344742c4da4b7453d7e1e6c1697b754e82c51232",
+            };
+            foreach (var (bootName, bootHash) in bootHashes)
+            {
+                var bootPath = Path.Combine(AppContext.BaseDirectory, "Assets", "autobooter", bootName);
+                var bootBytes = File.Exists(bootPath) ? File.ReadAllBytes(bootPath) : [];
+                T($"autobooter: {bootName} is the patched build autobooter/README.md documents",
+                    bootBytes.Length > 0 && Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bootBytes)).Equals(bootHash, StringComparison.OrdinalIgnoreCase));
+                // header: first text section is the error message routine at 0x80003800, the forwarder's own code stays at 0x80004000 with its entry
+                uint BootWord(int at) => (uint)(bootBytes[at] << 24 | bootBytes[at + 1] << 16 | bootBytes[at + 2] << 8 | bootBytes[at + 3]);
+                T($"autobooter: {bootName} keeps its entry point and adds a routine as its first text section",
+                    bootBytes.Length > 0x100 && BootWord(0x48) == 0x80003800 && BootWord(0x4C) == 0x80004000 && BootWord(0xE0) == 0x80004000);
+                T($"autobooter: {bootName} still loads the Nintendont loader from the card",
+                    System.Text.Encoding.ASCII.GetString(bootBytes).Contains("sd:/apps/nintendont/boot.dol"));
+            }
+            var gcOpts = new BuildOptions();
+            T("autobooter: a GameCube WUP takes the shipped autobooter",
+                Metadata.GcnBooterPath(gcOpts, AppContext.BaseDirectory, tmp) == Path.Combine(AppContext.BaseDirectory, "Assets", "autobooter", "nintendont_default_autobooter.dol"));
+            gcOpts.Force43 = true; gcOpts.ForceInterlaced = true;
+            T("autobooter: the force 4:3 and interlaced variant is the shipped one too",
+                Metadata.GcnBooterPath(gcOpts, AppContext.BaseDirectory, tmp).EndsWith(Path.Combine("autobooter", "nintendont_force_43_interlaced_autobooter.dol")));
+            T("autobooter: without a shipped copy the tools folder is used",
+                Metadata.GcnBooterPath(new BuildOptions(), tmp, "/tools") == Path.Combine("/tools", "DOL", "nintendont_default_autobooter.dol"));
             // --- downloading the latest Teconmoon Nintendont from GitHub
             var tnDol = new byte[1_200_000]; tnDol[2] = 1;
             var tnMeta = System.Text.Encoding.UTF8.GetBytes("<?xml version=\"1.0\"?><app version=\"1\"></app>");

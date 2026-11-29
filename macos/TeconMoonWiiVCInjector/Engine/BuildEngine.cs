@@ -244,7 +244,7 @@ public static class BuildEngine
             case "gcn":
                 // original precedence: force flags, then custom DOL, then forwarder, then default autobooter
                 var custom = !string.IsNullOrEmpty(o.CustomDolPath) && !o.Force43 && !o.ForceInterlaced;
-                File.Copy(custom ? o.CustomDolPath! : Path.Combine(Tools.Root, "DOL", Metadata.GcnBooter(o)), main, true);
+                File.Copy(custom ? o.CustomDolPath! : Metadata.GcnBooterPath(o, AppContext.BaseDirectory, Tools.Root), main, true);
                 // ISO and GCM are copied; CISO, RVZ and NKit images are unpacked to a plain ISO (Nintendont gets game.iso)
                 GcImage.PrepareIso(o.GamePath, Path.Combine(b, "files", "game.iso"), null, ct);
                 if (!string.IsNullOrEmpty(o.Game2Path)) GcImage.PrepareIso(o.Game2Path, Path.Combine(b, "files", "disc2.iso"), null, ct);

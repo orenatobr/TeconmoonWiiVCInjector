@@ -176,4 +176,19 @@ internal static class Metadata
         if (o.DisableNintendontAutoboot) return "nintendont_forwarder.dol";
         return "nintendont_default_autobooter.dol";
     }
+
+    /// <summary>
+    /// Where the autobooter DOL of a GameCube WUP comes from: the copy shipped with the app (it leaves the video alone, see
+    /// <c>macos/autobooter/README.md</c>), else the one in the tools folder.
+    /// </summary>
+    /// <param name="o">The build options that pick the variant.</param>
+    /// <param name="appDir">Folder the app runs from (<see cref="AppContext.BaseDirectory"/>).</param>
+    /// <param name="toolsDir">Folder with the bundled tools (<see cref="Tools.Root"/>).</param>
+    /// <returns>The path of the DOL to use as the WUP's main.dol.</returns>
+    public static string GcnBooterPath(BuildOptions o, string appDir, string toolsDir)
+    {
+        var name = GcnBooter(o);
+        var shipped = Path.Combine(appDir, "Assets", "autobooter", name);
+        return File.Exists(shipped) ? shipped : Path.Combine(toolsDir, "DOL", name);
+    }
 }

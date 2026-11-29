@@ -100,6 +100,11 @@ starts, also from a WUP, without rebuilding the WUP and without changing `nincfg
   first thing to read if Nintendont turns out to interfere with that plugin.
 - GameCube only. Release 1.2.14 did not apply the file at all (the loader read it after closing the card); 1.2.15 does. Not confirmed on a console yet.
 
+## GameCube WUP autobooter
+
+The `main.dol` of a GameCube WUP is FIX94's Nintendont autoboot forwarder. This app ships a patched copy of it (`autobooter/`) that keeps the picture off until the Nintendont loader runs, aimed at the green band with noise
+that shows for about a second before a game starts (FIX94/Nintendont issue 1301). It only reaches a WUP built by this version, so inject the game again. Not confirmed on a console yet, see `autobooter/README.md` for the pass or fail test.
+
 ## Cheat codes (GameCube and Wii)
 
 The button "Download from https://dolphin-emu.org/compat/" (next to the game file, Wii Retail or GC Retail mode) opens a list of Gecko and Action Replay codes for the loaded game.

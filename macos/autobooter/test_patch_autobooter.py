@@ -23,27 +23,28 @@ def synthetic_dol() -> tuple[bytes, dict[str, int]]:
         ["init", "preferred", "alloc", "configure", "setnext", "setblack", "flush", "vsync", "console", "clear", "puts", "sleep"])}
     words: list[int | tuple[str, str]] = []
 
-    def call(name: str) -> None:
-        words.append(("bl", name))
+    def emit(*items: int | str) -> None:
+        """Appends instruction words; a string is a call to the library function of that name."""
+        words.extend(("bl", i) if isinstance(i, str) else i for i in items)
 
-    words += [pa.stwu(1, -64, 1), pa.MFLR_R0]
-    call("init"); words += [pa.li(3, 0)]; call("preferred"); words += [pa.mr(28, 3)]
-    call("alloc"); words += [pa.mr(31, 3), pa.mr(3, 28), pa.addis(31, 31, 0x4000)]
-    call("configure"); words += [pa.mr(3, 31)]; call("setnext")
-    words += [pa.li(3, 0)]; call("setblack"); call("flush"); call("vsync")
-    words += [pa.lwz(9, 0, 28), pa.andi_dot(9, 9, 1), 0x40820000 | 0x40]
-    words += [pa.lhz(7, 8, 28), pa.li(5, 32), pa.lhz(6, 4, 28), pa.li(4, 24), pa.addi(7, 7, -48), pa.mr(3, 28), pa.addi(6, 6, -32), pa.lis(27, 0x8003)]
-    call("console")
-    words += [pa.lis(5, 0x1080), pa.mr(4, 31), pa.ori(5, 5, 0x1080), pa.mr(3, 28), pa.addi(27, 27, -100)]
-    call("clear")
-    words += [pa.lis(3, 0x8003), pa.addi(3, 3, -200), pa.lis(29, 0x8003)]
-    call("puts")
-    words += [pa.mr(3, 27), pa.mr(4, 29)]  # the rest of main, which must stay
-    words += [pa.li(3, 1)]; call("setblack"); call("flush"); call("vsync")
-    words += [pa.lwz(9, 0, 28), pa.andi_dot(9, 9, 1), 0x40820000 | 0x40]
-    words += [pa.lis(3, 0x8003), pa.addi(3, 3, -300)]; call("puts"); words += [pa.li(3, 2)]; call("sleep")
-    words += [pa.lis(3, 0x8003), pa.addi(3, 3, -400)]; call("puts"); words += [pa.li(3, 2)]; call("sleep")
-    words += [pa.BLR]
+    emit(pa.stwu(1, -64, 1), pa.MFLR_R0)
+    emit("init", pa.li(3, 0), "preferred", pa.mr(28, 3))
+    emit("alloc", pa.mr(31, 3), pa.mr(3, 28), pa.addis(31, 31, 0x4000))
+    emit("configure", pa.mr(3, 31), "setnext")
+    emit(pa.li(3, 0), "setblack", "flush", "vsync")
+    emit(pa.lwz(9, 0, 28), pa.andi_dot(9, 9, 1), 0x40820000 | 0x40)
+    emit(pa.lhz(7, 8, 28), pa.li(5, 32), pa.lhz(6, 4, 28), pa.li(4, 24), pa.addi(7, 7, -48), pa.mr(3, 28), pa.addi(6, 6, -32), pa.lis(27, 0x8003))
+    emit("console")
+    emit(pa.lis(5, 0x1080), pa.mr(4, 31), pa.ori(5, 5, 0x1080), pa.mr(3, 28), pa.addi(27, 27, -100))
+    emit("clear")
+    emit(pa.lis(3, 0x8003), pa.addi(3, 3, -200), pa.lis(29, 0x8003))
+    emit("puts")
+    emit(pa.mr(3, 27), pa.mr(4, 29))  # the rest of main, which must stay
+    emit(pa.li(3, 1), "setblack", "flush", "vsync")
+    emit(pa.lwz(9, 0, 28), pa.andi_dot(9, 9, 1), 0x40820000 | 0x40)
+    emit(pa.lis(3, 0x8003), pa.addi(3, 3, -300), "puts", pa.li(3, 2), "sleep")
+    emit(pa.lis(3, 0x8003), pa.addi(3, 3, -400), "puts", pa.li(3, 2), "sleep")
+    emit(pa.BLR)
     encoded = []
     for index, item in enumerate(words):
         encoded.append(pa.bl(BASE + 4 * index, fn[item[1]]) if isinstance(item, tuple) else item)
@@ -125,6 +126,67 @@ class PatchTest(unittest.TestCase):
     def test_something_else_is_refused(self) -> None:
         with self.assertRaises(pa.PatchError):
             pa.patch(self.raw[:0x100] + b"\0" * 0x600)
+
+
+try:
+    import fix_wup
+except ImportError:  # pycryptodome is not installed
+    fix_wup = None
+
+
+@unittest.skipIf(fix_wup is None, "fix_wup needs pycryptodome")
+class FixWupTest(unittest.TestCase):
+    def test_the_fst_walk_gives_paths_offsets_and_lengths(self) -> None:
+        names = b"code\0app.xml\0"
+        root = struct.pack(">BBBBII", 1, 0, 0, 0, 0, 3) + struct.pack(">HH", 0, 0)
+        directory = struct.pack(">BBBBII", 1, 0, 0, 0, 0, 3) + struct.pack(">HH", 0, 0)
+        file = struct.pack(">BBBBII", 0, 0, 0, 5, 2, 5) + struct.pack(">HH", 0, 0)
+        fst = b"FST\0" + struct.pack(">II", 0x20, 0) + bytes(0x14) + root + directory + file + names
+        self.assertEqual(fix_wup.parse_fst(fst), [("code/app.xml", 0, 0x40, 5)])
+
+    def test_an_fst_entry_that_leaves_the_build_folder_is_refused(self) -> None:
+        import tempfile
+        from pathlib import Path as P
+
+        names = b"..\0evil\0"
+        root = struct.pack(">BBBBII", 1, 0, 0, 0, 0, 3) + struct.pack(">HH", 0, 0)
+        directory = struct.pack(">BBBBII", 1, 0, 0, 0, 0, 3) + struct.pack(">HH", 0, 0)
+        file = struct.pack(">BBBBII", 0, 0, 0, 3, 0, 1) + struct.pack(">HH", 0, 0)
+        fst = b"FST\0" + struct.pack(">II", 0x20, 0) + bytes(0x14) + root + directory + file + names
+        with tempfile.TemporaryDirectory() as tmp:
+            work = P(tmp) / "w"
+            build = work / "B"
+            build.mkdir(parents=True)
+            (work / "00000000.app").write_bytes(b"")
+            real_read = fix_wup.read_tmd
+            real_decrypt = fix_wup.decrypt_content
+            fix_wup.read_tmd = lambda _p: [{"id": 0, "index": 0, "type": 0, "size": 0}]
+            fix_wup.decrypt_content = lambda _s, _c, plain: plain.write_bytes(fst)
+            try:
+                with self.assertRaises(ValueError):
+                    fix_wup.unpack(P(tmp), build, work)
+            finally:
+                fix_wup.read_tmd, fix_wup.decrypt_content = real_read, real_decrypt
+            self.assertFalse((P(tmp) / "evil").exists())
+
+    def test_a_hashed_content_loses_its_hash_tables(self) -> None:
+        import tempfile
+        from pathlib import Path as P
+
+        from Crypto.Cipher import AES
+
+        data = bytes(range(256)) * 0xFC
+        data = data[:0xFC00]
+        table = bytearray(0x400)
+        iv = bytes(table[0:16])
+        enc_data = AES.new(fix_wup.TITLE_KEY, AES.MODE_CBC, iv).encrypt(data)
+        table[1] ^= 0x0E
+        enc_table = AES.new(fix_wup.TITLE_KEY, AES.MODE_CBC, fix_wup.iv_for(0x0E)).encrypt(bytes(table))
+        with tempfile.TemporaryDirectory() as tmp:
+            src, dst = P(tmp) / "e.app", P(tmp) / "e.plain"
+            src.write_bytes(enc_table + enc_data)
+            fix_wup.decrypt_content(src, {"id": 0x0E, "type": 0x2}, dst)
+            self.assertEqual(dst.read_bytes(), data)
 
 
 @unittest.skipUnless(os.environ.get("AUTOBOOTER_ORIGINALS"), "set AUTOBOOTER_ORIGINALS to the folder with the original DOLs")

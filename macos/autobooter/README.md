@@ -58,6 +58,21 @@ Test: `python3 test_patch_autobooter.py` (a synthetic forwarder; set `AUTOBOOTER
 - Not checked: that a patched forwarder boots. It was never run, not on a console and not in an emulator. The mechanism above is an inference.
 - The new text section sits at `0x80003800`, in the range retail DOLs use for their first text section. A loader that refuses it would show up as a WUP that does not start.
 
+## Fixing a WUP built earlier
+
+`fix_wup.py` does for a finished package what a new build would, without the game image or any key (the packages are encrypted with NUSPacker's public default title key): it
+decrypts the package, swaps `sys/main.dol` inside the disc image for the patched autobooter that matches the old one (by sha256), builds the image and the NFS again with the options the
+app uses for GameCube, packs the files again and puts back the old ticket and certificate. Only content `0000000E` and its hash in the TMD change; the rest of the package is byte for byte the same.
+
+```bash
+python3 macos/autobooter/fix_wup.py "/path/[WUP][NGC] Game" --work /some/scratch --replace "/path/_backup-autobooter-fix"
+```
+
+`--replace` moves the old package into the backup folder (same volume, instant), copies the fixed one in its place and compares sha256 of every file; to undo, move the folder back.
+`--out DIR` writes the fixed copy elsewhere and leaves the original alone. A package whose `main.dol` is not one of the five known autobooters is left alone. Needs `pycryptodome` and the app's tools
+(`--tools`, default the installed app); about three times the size of the game in free space for `--work`. Checked on Beyond Good & Evil: `WupValidator` accepts the result, `wit verify` is OK and the `main.dol`
+in the new image is the patched one. Not checked on a console.
+
 ## How to test it on the console (pass or fail)
 
 An existing WUP keeps its old `main.dol`, so a new `boot.dol` on the card changes nothing here: **inject a game again** with this release (a small one is enough).

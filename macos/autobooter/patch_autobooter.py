@@ -1,19 +1,20 @@
 #!/usr/bin/env python3
-"""Makes the GameCube autobooter DOLs leave the video interface alone.
+"""Keeps the GameCube autobooter DOLs from showing a picture before the Nintendont loader runs.
 
 A GameCube WUP starts with FIX94's Nintendont autoboot forwarder as its ``main.dol``. Before it loads
 ``sd:/apps/nintendont/boot.dol`` it calls ``VIDEO_Init``, ``VIDEO_Configure`` and ``VIDEO_SetBlack(FALSE)`` and keeps
-the video on while it mounts the card and reads the loader. On a Wii U that is the green band, with noise, at the
-bottom of the screen for about a second before the game (upstream FIX94/Nintendont issue 1301). It still shows with
-a 288 byte ``boot.dol`` that only loops, so it does not come from Nintendont itself.
+the picture on while it mounts the card and reads the loader, before the frame buffer is even cleared. On a Wii U that is
+the green band, with noise, at the bottom of the screen for about a second before the game (upstream
+FIX94/Nintendont issue 1301). It still shows with a 288 byte ``boot.dol`` that only loops, so it does not come from
+Nintendont itself.
 
-This tool rewrites the forwarder's ``main`` so that the video is never touched on the way to the loader. Video and
-console come up only when the forwarder has to print an error ("boot.dol not found!", "nincfg.bin not found!"):
+This tool changes two things in the forwarder's ``main``:
 
-* the whole video block (``VIDEO_Init`` ... console clear) in ``main`` becomes ``nop``;
-* the block that blanks the video before the reset becomes ``nop``;
-* each error message call is preceded by a call to a new routine (a second text section of the DOL, at
-  ``CAVE_ADDR``) that runs the same video and console setup the forwarder used to run at the start.
+* the first ``VIDEO_SetBlack(FALSE)`` becomes ``VIDEO_SetBlack(TRUE)``: the video is set up as before, but stays black
+  (the VI scans no lines) for the whole run, and the blanking before the reset stays as it was, so the loader receives the
+  same video state as before;
+* each error message call ("boot.dol not found!", "nincfg.bin not found!") is preceded by a call to a new routine, a
+  second text section of the DOL at ``CAVE_ADDR``, that switches the picture on so the message can be read.
 
 Everything else, among them the configuration bits each variant sets, stays byte for byte as shipped.
 
@@ -32,8 +33,6 @@ from pathlib import Path
 logger = logging.getLogger(__name__)
 
 CAVE_ADDR = 0x80003800  # below the forwarder's own text at 0x80004000, where retail DOLs put their first text section
-NOP = 0x60000000
-COLOR_BLACK = 0x1080  # YCbYCr 0x10801080
 
 # sha256 of the DOLs this tool was written for (the ones TeconMoon's WiiVC Injector ships), name -> hash.
 ORIGINALS = {
@@ -109,11 +108,6 @@ def stw(rs: int, offset: int, ra: int) -> int:
 def stwu(rs: int, offset: int, ra: int) -> int:
     """``stwu rS,offset(rA)``."""
     return 0x94000000 | (rs << 21) | (ra << 16) | _s16(offset)
-
-
-def beq(byte_offset: int) -> int:
-    """``beq`` forward by ``byte_offset`` bytes."""
-    return 0x41820000 | (byte_offset & 0xFFFC)
 
 
 def bl(here: int, target: int) -> int:
@@ -234,19 +228,16 @@ def _is_mr_to(word: int, ra: int, rs: int) -> bool:
 
 @dataclass
 class Layout:
-    """Where the video code is in ``main`` of one forwarder, and the library calls it makes."""
+    """Where the video start-up is in ``main`` of one forwarder, and the library calls it makes."""
 
-    start: int  # address of the VIDEO_Init call
-    end: int  # address of the printf(" \n") call that closes the video block
-    keep: list[int]  # addresses in [start, end] that are not video code and stay
-    end_block: int  # address of the block that blanks the video before the reset
-    error_sites: list[int]  # addresses of `lis r3` that begin an error message
+    unblank: int  # address of the `li r3,0` before the first VIDEO_SetBlack call
+    error_sites: list[int]  # addresses of the `lis r3` that begin an error message
     lis_value: int  # the immediate of those `lis r3`
     calls: dict[str, int]  # name -> address of the library function
 
 
 def locate(dol: Dol) -> Layout:
-    """Finds the video block, the closing block and the error messages, or raises PatchError."""
+    """Finds the video start-up and the error messages in the forwarder's main, or raises PatchError."""
     section = dol.find_text(dol.entry)
     base = section.addr
     count = section.size // 4
@@ -255,6 +246,8 @@ def locate(dol: Dol) -> Layout:
     def addr(i: int) -> int:
         return base + 4 * i
 
+    # bl Init ; li r3,0 ; bl GetPreferredMode ; mr R,r3 ; bl Alloc ; mr X,r3 ; mr r3,R ; addis X,X,0x4000 ; bl Configure
+    # mr r3,X ; bl SetNextFramebuffer ; li r3,0 ; bl SetBlack ; bl Flush ; bl WaitVSync ; lwz T,0(R) ; andi. ; bne
     matches = []
     for i in range(count - 18):
         w = words[i : i + 18]
@@ -270,60 +263,30 @@ def locate(dol: Dol) -> Layout:
             continue
         if w[16] >> 26 != 28 or w[17] >> 26 != 16:  # andi. , bne
             continue
-        matches.append((i, rmode, xfb))
+        matches.append(i)
     if len(matches) != 1:
-        raise PatchError(f"expected one video block in main, found {len(matches)}")
-    i, rmode, xfb = matches[0]
-
+        raise PatchError(f"expected one video start-up in main, found {len(matches)}")
+    i = matches[0]
     calls = {
         name: _bl_target(addr(i + off), words[i + off])
-        for name, off in (("init", 0), ("preferred", 2), ("alloc", 4), ("configure", 8), ("setnext", 10),
-                          ("setblack", 12), ("flush", 13), ("vsync", 14))
+        for name, off in (("setblack", 12), ("flush", 13))
     }
 
-    # the block ends at the first `bl` after the clear whose three words before it are `lis r3`, `addi r3`, anything
+    # the printf(" \n") that ends the console set-up: lis r3 ; addi r3,r3 ; anything ; bl puts
     j = None
     for k in range(i + 18, min(count, i + 80)):
         if _is_bl(words[k]) and words[k - 3] >> 16 == 0x3C60 and words[k - 2] >> 16 == 0x3863:  # lis r3 ; addi r3,r3
             j = k
             break
     if j is None:
-        raise PatchError("the end of the video block was not found")
-    block_calls = [k for k in range(i + 18, j + 1) if _is_bl(words[k])]
-    if len(block_calls) != 3:
-        raise PatchError(f"expected the console, the clear and the printf calls after the wait, found {len(block_calls)}")
-    calls["console"] = _bl_target(addr(block_calls[0]), words[block_calls[0]])
-    calls["clear"] = _bl_target(addr(block_calls[1]), words[block_calls[1]])
-    calls["puts"] = _bl_target(addr(block_calls[2]), words[block_calls[2]])
-
-    keep = []
-    for k in range(i, j + 1):
-        w = words[k]
-        rd = (w >> 21) & 31
-        is_const = (w >> 26 == 15 and (w >> 16) & 31 == 0) or (w >> 26 == 14 and (w >> 16) & 31 == rd)
-        if is_const and 14 <= rd <= 31 and rd not in (rmode, xfb):
-            keep.append(addr(k))
-    if len(keep) != 3:
-        raise PatchError(f"expected 3 instructions to keep in the video block, found {len(keep)}")
-
-    # the block that blanks the video again before the reset: li r3,1 ; bl SetBlack ; bl Flush ; bl WaitVSync ; lwz ; andi. ; bne
-    ends = [
-        k for k in range(j, count - 7)
-        if _is_li(words[k], 3, 1)
-        and all(_is_bl(words[k + n]) for n in (1, 2, 3))
-        and _bl_target(addr(k + 1), words[k + 1]) == calls["setblack"]
-        and _bl_target(addr(k + 2), words[k + 2]) == calls["flush"]
-        and _bl_target(addr(k + 3), words[k + 3]) == calls["vsync"]
-        and words[k + 4] >> 26 == 32 and words[k + 5] >> 26 == 28 and words[k + 6] >> 26 == 16
-    ]
-    if len(ends) != 1:
-        raise PatchError(f"expected one closing block, found {len(ends)}")
+        raise PatchError("the end of the video set-up was not found")
+    puts = _bl_target(addr(j), words[j])
 
     # error messages: lis r3,H ; addi r3,r3,K ; bl puts ; li r3,2 ; bl sleep
     sites = [
         addr(k) for k in range(j + 1, count - 5)
         if words[k] >> 16 == 0x3C60 and words[k + 1] >> 16 == 0x3863
-        and _is_bl(words[k + 2]) and _bl_target(addr(k + 2), words[k + 2]) == calls["puts"]
+        and _is_bl(words[k + 2]) and _bl_target(addr(k + 2), words[k + 2]) == puts
         and _is_li(words[k + 3], 3, 2) and _is_bl(words[k + 4])
     ]
     if not sites:
@@ -331,33 +294,19 @@ def locate(dol: Dol) -> Layout:
     values = {words[(s - base) // 4] & 0xFFFF for s in sites}
     if len(values) != 1:
         raise PatchError("the error messages do not share one `lis r3`")
-    return Layout(addr(i), addr(j), keep, addr(ends[0]), sites, values.pop(), calls)
+    return Layout(addr(i + 11), sites, values.pop(), calls)
 
 
 def build_cave(layout: Layout, cave_addr: int) -> list[int]:
-    """The routine run before an error message: the video and console setup the forwarder ran at the start."""
-    c = layout.calls
+    """The routine run before an error message: it switches the picture on, then does the ``lis r3`` it replaced."""
     code: list[int | tuple[str, int]] = [
-        stwu(1, -32, 1), MFLR_R0, stw(0, 36, 1), stw(28, 16, 1), stw(31, 20, 1),
-        ("bl", c["init"]),
-        li(3, 0), ("bl", c["preferred"]), mr(28, 3),
-        ("bl", c["alloc"]), mr(31, 3), mr(3, 28), addis(31, 31, 0x4000),
-        ("bl", c["configure"]),
-        lis(5, COLOR_BLACK), ori(5, 5, COLOR_BLACK), mr(4, 31), mr(3, 28), ("bl", c["clear"]),  # clear, then show
-        mr(3, 31), ("bl", c["setnext"]),
-        li(3, 0), ("bl", c["setblack"]), ("bl", c["flush"]), ("bl", c["vsync"]),
-        lwz(9, 0, 28), andi_dot(9, 9, 1), beq(8), ("bl", c["vsync"]),
-        lhz(7, 8, 28), li(5, 32), lhz(6, 4, 28), li(4, 24), addi(7, 7, -48), mr(3, 28), addi(6, 6, -32),
-        ("bl", c["console"]),
-        lis(5, COLOR_BLACK), ori(5, 5, COLOR_BLACK), mr(4, 31), mr(3, 28), ("bl", c["clear"]),
-        lwz(0, 36, 1), lwz(28, 16, 1), lwz(31, 20, 1), addi(1, 1, 32), MTLR_R0,
+        stwu(1, -16, 1), MFLR_R0, stw(0, 20, 1),
+        li(3, 0), ("bl", layout.calls["setblack"]), ("bl", layout.calls["flush"]),
+        lwz(0, 20, 1), addi(1, 1, 16), MTLR_R0,
         lis(3, layout.lis_value),  # the instruction the call replaced
         BLR,
     ]
-    words = []
-    for index, item in enumerate(code):
-        words.append(bl(cave_addr + 4 * index, item[1]) if isinstance(item, tuple) else item)
-    return words
+    return [bl(cave_addr + 4 * n, item[1]) if isinstance(item, tuple) else item for n, item in enumerate(code)]
 
 
 def patch(raw: bytes) -> bytes:
@@ -368,11 +317,7 @@ def patch(raw: bytes) -> bytes:
     layout = locate(dol)
     cave = build_cave(layout, CAVE_ADDR)
 
-    for address in range(layout.start, layout.end + 4, 4):
-        if address not in layout.keep:
-            dol.set_word(address, NOP)
-    for n in range(7):
-        dol.set_word(layout.end_block + 4 * n, NOP)
+    dol.set_word(layout.unblank, li(3, 1))  # VIDEO_SetBlack(TRUE) instead of FALSE
     for site in layout.error_sites:
         dol.set_word(site, bl(site, CAVE_ADDR))
     dol.add_text_first(CAVE_ADDR, b"".join(struct.pack(">I", w) for w in cave))

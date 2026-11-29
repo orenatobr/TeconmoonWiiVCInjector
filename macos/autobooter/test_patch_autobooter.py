@@ -63,12 +63,15 @@ class PatchTest(unittest.TestCase):
         section = self.dol.sections[1]
         return [self.dol.word_at(section.addr + 4 * i) for i in range(section.size // 4)]
 
+    def original_words(self) -> list[int]:
+        return [struct.unpack(">I", self.raw[0x100 + 4 * i : 0x104 + 4 * i])[0] for i in range(len(self.words()))]
+
     def test_encoders_match_the_assembler(self) -> None:
         self.assertEqual(pa.li(3, 0), 0x38600000)
         self.assertEqual(pa.mr(28, 3), 0x7C7C1B78)
         self.assertEqual(pa.addis(31, 31, 0x4000), 0x3FFF4000)
-        self.assertEqual(pa.stwu(1, -32, 1), 0x9421FFE0)
-        self.assertEqual(pa.stw(0, 36, 1), 0x90010024)
+        self.assertEqual(pa.stwu(1, -16, 1), 0x9421FFF0)
+        self.assertEqual(pa.stw(0, 20, 1), 0x90010014)
         self.assertEqual(pa.lis(3, 0x8003), 0x3C608003)
         self.assertEqual(pa.bl(BASE, BASE + 8), 0x48000009)
         self.assertEqual(pa.bl(BASE + 8, BASE), 0x4BFFFFF9)
@@ -79,42 +82,41 @@ class PatchTest(unittest.TestCase):
         self.assertEqual(self.dol.sections[0].offset % 0x20, 0)
         self.assertEqual(len(self.out), self.dol.sections[0].offset + self.dol.sections[0].size)
 
-    def test_main_no_longer_touches_the_video(self) -> None:
-        words = self.words()
-        calls = [pa._bl_target(BASE + 4 * i, w) for i, w in enumerate(words) if pa._is_bl(w)]
-        for name in ("init", "preferred", "alloc", "configure", "setnext", "setblack", "flush", "vsync", "console", "clear"):
-            self.assertNotIn(self.fn[name], calls, name)
+    def test_the_first_picture_on_becomes_black(self) -> None:
+        before, after = self.original_words(), self.words()
+        changed = [i for i, (a, b) in enumerate(zip(before, after)) if a != b]
+        black = [i for i in changed if after[i] == pa.li(3, 1)]
+        self.assertEqual(len(black), 1)
+        self.assertEqual(before[black[0]], pa.li(3, 0))
+        # the next call is the first SetBlack, and the start-up around it is untouched
+        self.assertEqual(pa._bl_target(BASE + 4 * (black[0] + 1), after[black[0] + 1]), self.fn["setblack"])
 
-    def test_the_constants_the_rest_of_main_needs_stay(self) -> None:
-        words = self.words()
-        self.assertIn(pa.lis(27, 0x8003), words)
-        self.assertIn(pa.addi(27, 27, -100), words)
-        self.assertIn(pa.lis(29, 0x8003), words)
-        self.assertIn(pa.mr(3, 27), words)
+    def test_the_video_start_up_and_the_closing_blank_stay(self) -> None:
+        before, after = self.original_words(), self.words()
+        calls = [pa._bl_target(BASE + 4 * i, w) for i, w in enumerate(after) if pa._is_bl(w) and pa._bl_target(BASE + 4 * i, w) != pa.CAVE_ADDR]
+        self.assertEqual(calls, [pa._bl_target(BASE + 4 * i, w) for i, w in enumerate(before) if pa._is_bl(w)])
 
-    def test_each_error_message_brings_the_video_up_first(self) -> None:
+    def test_each_error_message_switches_the_picture_on_first(self) -> None:
         words = self.words()
         sites = [i for i, w in enumerate(words) if w == pa.bl(BASE + 4 * i, pa.CAVE_ADDR)]
         self.assertEqual(len(sites), 2)
         for i in sites:
             self.assertEqual(words[i + 1] >> 16, 0x3863)  # addi r3,r3,K, which needs the lis the routine ends with
 
-    def test_the_routine_runs_the_old_start_up_with_a_clear_before_the_picture_shows(self) -> None:
+    def test_the_routine_switches_the_picture_on_and_ends_with_the_lis_it_replaced(self) -> None:
         section = self.dol.sections[0]
-        cave = [self.dol.word_at(pa.CAVE_ADDR + 4 * i) for i in range(len(pa.build_cave(pa.locate(pa.Dol(self.raw)), pa.CAVE_ADDR)))]
-        targets = [pa._bl_target(pa.CAVE_ADDR + 4 * i, w) for i, w in enumerate(cave) if pa._is_bl(w)]
-        order = [n for t in targets for n, a in self.fn.items() if a == t]
-        self.assertEqual(order, ["init", "preferred", "alloc", "configure", "clear", "setnext", "setblack", "flush", "vsync", "vsync",
-                                 "console", "clear"])
-        self.assertEqual(cave[-1], pa.BLR)
-        self.assertEqual(cave[-2], pa.lis(3, 0x8003))
+        cave = [self.dol.word_at(pa.CAVE_ADDR + 4 * i) for i in range(section.size // 4)]
+        used = cave[: cave.index(pa.BLR) + 1]
+        targets = [pa._bl_target(pa.CAVE_ADDR + 4 * i, w) for i, w in enumerate(used) if pa._is_bl(w)]
+        self.assertEqual(targets, [self.fn["setblack"], self.fn["flush"]])
+        self.assertIn(pa.li(3, 0), used)
+        self.assertEqual(used[-2], pa.lis(3, 0x8003))
+        self.assertEqual(used[0], pa.stwu(1, -16, 1))
         self.assertEqual(section.size % 0x20, 0)
 
     def test_nothing_else_changes(self) -> None:
-        before = [struct.unpack(">I", self.raw[0x100 + 4 * i : 0x104 + 4 * i])[0] for i in range(len(self.words()))]
-        changed = [i for i, (a, b) in enumerate(zip(before, self.words())) if a != b]
-        nops = [i for i in changed if self.words()[i] == pa.NOP]
-        self.assertEqual(len(changed), len(nops) + 2)  # the video block, the closing block and the two call sites
+        changed = [i for i, (a, b) in enumerate(zip(self.original_words(), self.words())) if a != b]
+        self.assertEqual(len(changed), 1 + 2)  # the SetBlack argument and the two call sites
 
     def test_patching_twice_is_refused(self) -> None:
         with self.assertRaises(pa.PatchError):

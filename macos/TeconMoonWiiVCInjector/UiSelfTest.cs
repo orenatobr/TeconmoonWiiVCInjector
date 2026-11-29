@@ -529,11 +529,11 @@ E0000000 80008000 //end
             // --- the GameCube WUP autobooters (main.dol of a WUP) leave the video alone, see ../autobooter/README.md
             var bootHashes = new Dictionary<string, string>
             {
-                ["nintendont_default_autobooter.dol"] = "704e86c2029dfabb15c5965fe0d345df1cd935d006a958e4401602e68c67e5c6",
-                ["nintendont_force_4_by_3_autobooter.dol"] = "8fe136ba0d543dde9ce705152f36a59623fad13b49c58fd5e4e8a621e0cffb8d",
-                ["nintendont_force_43_interlaced_autobooter.dol"] = "305c43931aec89d0a54dfcaf43c5e1da7d9afbfcb7b0ca99124295a371da275a",
-                ["nintendont_force_interlaced_autobooter.dol"] = "c4c60c7799c4724080fbf107a98ecd7d654ce8cca18c547942c33354c553a5a3",
-                ["nintendont_forwarder.dol"] = "af1778ffdae8b58ccca7d3442f79f47f03909659b4989fd054ff4cfae1b74cb3",
+                ["nintendont_default_autobooter.dol"] = "c7eeeb1e8cdde821e549b9c77222215b498dbf0883ae0c0162ea9c2cd9d2ab92",
+                ["nintendont_force_4_by_3_autobooter.dol"] = "55aae77604b5f164be6a2becb24a5d916302a2102415a0db537a8a334ec632c9",
+                ["nintendont_force_43_interlaced_autobooter.dol"] = "72395c79a1fc633a86baf6e6d680bad0932ea8ff7521ff9f044bda60d9f23d67",
+                ["nintendont_force_interlaced_autobooter.dol"] = "285ca86d48a5ae273cab3d32b37d06830dc9553c46de6a450b7b5710a36c3597",
+                ["nintendont_forwarder.dol"] = "334bec77c75fdf7bceabc0e4344742c4da4b7453d7e1e6c1697b754e82c51232",
             };
             foreach (var (bootName, bootHash) in bootHashes)
             {
@@ -541,9 +541,9 @@ E0000000 80008000 //end
                 var bootBytes = File.Exists(bootPath) ? File.ReadAllBytes(bootPath) : [];
                 T($"autobooter: {bootName} is the patched build autobooter/README.md documents",
                     bootBytes.Length > 0 && Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bootBytes)).Equals(bootHash, StringComparison.OrdinalIgnoreCase));
-                // header: first text section is the video routine at 0x80003800, the forwarder's own code stays at 0x80004000 with its entry
+                // header: first text section is the error message routine at 0x80003800, the forwarder's own code stays at 0x80004000 with its entry
                 uint BootWord(int at) => (uint)(bootBytes[at] << 24 | bootBytes[at + 1] << 16 | bootBytes[at + 2] << 8 | bootBytes[at + 3]);
-                T($"autobooter: {bootName} keeps its entry point and adds the video routine as its first text section",
+                T($"autobooter: {bootName} keeps its entry point and adds a routine as its first text section",
                     bootBytes.Length > 0x100 && BootWord(0x48) == 0x80003800 && BootWord(0x4C) == 0x80004000 && BootWord(0xE0) == 0x80004000);
                 T($"autobooter: {bootName} still loads the Nintendont loader from the card",
                     System.Text.Encoding.ASCII.GetString(bootBytes).Contains("sd:/apps/nintendont/boot.dol"));

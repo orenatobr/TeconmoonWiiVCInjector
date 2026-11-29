@@ -27,33 +27,34 @@ then overwritten by the card reads. This is a reading of the code and of one fil
 
 ## The change
 
-`patch_autobooter.py` rewrites `main` of each of the five forwarders (default, force 4:3, force interlaced, both, and the one without autoboot):
+`patch_autobooter.py` changes two things in `main` of each of the five forwarders (default, force 4:3, force interlaced, both, and the one without autoboot):
 
-- the video block (`VIDEO_Init` to the console clear) is replaced by `nop`s, and so is the block that blanks the video again before the reset;
-- the instructions in that block that load constants for the rest of `main` stay;
+- the first `VIDEO_SetBlack(FALSE)` becomes `VIDEO_SetBlack(TRUE)`. The video is set up exactly as before, but the picture stays off (libogc's black mode sets the active lines of the
+  VI timing to 0) until the forwarder resets. The blanking before the reset stays as shipped, so the Nintendont loader gets the same video state as before; the fork's logs measured that state
+  (`VTR 000c`) and its video changes were built against it;
 - an error message ("boot.dol not found!", "nincfg.bin not found!") is now preceded by a call to a small routine that the patch adds as a second text section of the DOL
-  (`0x80003800`). It runs the same video and console set-up as before, with the frame buffer cleared before the picture is switched on. On the way to the loader the video is never touched.
+  (`0x80003800`). It calls `VIDEO_SetBlack(FALSE)` and `VIDEO_Flush`, so the message is shown for its two seconds as before.
 
-Everything else is byte for byte what shipped, among them the configuration bits that each variant sets. The files are
+That is one changed word plus one or two call sites per file. Everything else is byte for byte what shipped, among them the configuration bits that each variant sets. The files are
 `../TeconMoonWiiVCInjector/Assets/autobooter/*.dol` and the app copies the one for the chosen options into the WUP (`Metadata.GcnBooterPath`). The originals come
 from TeconMoon's WiiVC Injector; the sha256 of each is in `patch_autobooter.py`, which refuses any other file.
 
 | File | sha256 of the patched DOL |
 |------|---------------------------|
-| `nintendont_default_autobooter.dol` | `704e86c2029dfabb15c5965fe0d345df1cd935d006a958e4401602e68c67e5c6` |
-| `nintendont_force_4_by_3_autobooter.dol` | `8fe136ba0d543dde9ce705152f36a59623fad13b49c58fd5e4e8a621e0cffb8d` |
-| `nintendont_force_43_interlaced_autobooter.dol` | `305c43931aec89d0a54dfcaf43c5e1da7d9afbfcb7b0ca99124295a371da275a` |
-| `nintendont_force_interlaced_autobooter.dol` | `c4c60c7799c4724080fbf107a98ecd7d654ce8cca18c547942c33354c553a5a3` |
-| `nintendont_forwarder.dol` | `af1778ffdae8b58ccca7d3442f79f47f03909659b4989fd054ff4cfae1b74cb3` |
+| `nintendont_default_autobooter.dol` | `c7eeeb1e8cdde821e549b9c77222215b498dbf0883ae0c0162ea9c2cd9d2ab92` |
+| `nintendont_force_4_by_3_autobooter.dol` | `55aae77604b5f164be6a2becb24a5d916302a2102415a0db537a8a334ec632c9` |
+| `nintendont_force_43_interlaced_autobooter.dol` | `72395c79a1fc633a86baf6e6d680bad0932ea8ff7521ff9f044bda60d9f23d67` |
+| `nintendont_force_interlaced_autobooter.dol` | `285ca86d48a5ae273cab3d32b37d06830dc9553c46de6a450b7b5710a36c3597` |
+| `nintendont_forwarder.dol` | `334bec77c75fdf7bceabc0e4344742c4da4b7453d7e1e6c1697b754e82c51232` |
 
 Regenerate: `python3 patch_autobooter.py <folder with the five original DOLs> <output folder>`.
 Test: `python3 test_patch_autobooter.py` (a synthetic forwarder; set `AUTOBOOTER_ORIGINALS` to the folder with the originals to check the real files too).
 
 ## What was and was not checked
 
-- Checked: each patched DOL disassembled with devkitPPC's `objdump`. In each, exactly the video block, the closing block and the error call sites
-  differ from the original (41 `nop`s and one or two calls to the new routine), the data section, the BSS range and the entry point are the same,
-  and the routine calls the same library functions at the same addresses as the original `main`.
+- Checked: each patched DOL disassembled with devkitPPC's `objdump`. In each, exactly the argument of the first `VIDEO_SetBlack` and the error call sites differ from the original
+  (3 words, 2 in `nintendont_forwarder.dol`), the data section, the BSS range and the entry point are the same, and the routine calls `VIDEO_SetBlack` and `VIDEO_Flush` at the addresses the
+  original `main` calls them at.
 - Not checked: that a patched forwarder boots. It was never run, not on a console and not in an emulator. The mechanism above is an inference.
 - The new text section sits at `0x80003800`, in the range retail DOLs use for their first text section. A loader that refuses it would show up as a WUP that does not start.
 
@@ -63,5 +64,5 @@ An existing WUP keeps its old `main.dol`, so a new `boot.dol` on the card change
 Film the launch from choosing the game to its first picture.
 
 - No green band: the forwarder was the cause.
-- The same band: the forwarder was not the cause, the launcher is, and this change did no harm. Report that with the film.
-- The WUP does not start (black screen that never ends): the new section or the missing video set-up is not accepted. Go back to the previous release and report it.
+- The same band: the forwarder never shows a picture now, so the band is made by the launcher or the vWii start. Report that with the film.
+- The WUP does not start (black screen that never ends): the new section is not accepted. Go back to release 1.2.34 and report it.

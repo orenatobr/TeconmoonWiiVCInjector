@@ -102,7 +102,7 @@ starts, also from a WUP, without rebuilding the WUP and without changing `nincfg
 
 ## GameCube WUP autobooter
 
-The `main.dol` of a GameCube WUP is FIX94's Nintendont autoboot forwarder. This app ships a patched copy of it (`autobooter/`) that never touches the video on the way to the Nintendont loader, aimed at the green band with noise
+The `main.dol` of a GameCube WUP is FIX94's Nintendont autoboot forwarder. This app ships a patched copy of it (`autobooter/`) that keeps the picture off until the Nintendont loader runs, aimed at the green band with noise
 that shows for about a second before a game starts (FIX94/Nintendont issue 1301). It only reaches a WUP built by this version, so inject the game again. Not confirmed on a console yet, see `autobooter/README.md` for the pass or fail test.
 
 ## Cheat codes (GameCube and Wii)

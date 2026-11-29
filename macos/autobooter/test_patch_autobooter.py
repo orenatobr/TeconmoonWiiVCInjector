@@ -144,6 +144,31 @@ class FixWupTest(unittest.TestCase):
         fst = b"FST\0" + struct.pack(">II", 0x20, 0) + bytes(0x14) + root + directory + file + names
         self.assertEqual(fix_wup.parse_fst(fst), [("code/app.xml", 0, 0x40, 5)])
 
+    def test_an_fst_entry_that_leaves_the_build_folder_is_refused(self) -> None:
+        import tempfile
+        from pathlib import Path as P
+
+        names = b"..\0evil\0"
+        root = struct.pack(">BBBBII", 1, 0, 0, 0, 0, 3) + struct.pack(">HH", 0, 0)
+        directory = struct.pack(">BBBBII", 1, 0, 0, 0, 0, 3) + struct.pack(">HH", 0, 0)
+        file = struct.pack(">BBBBII", 0, 0, 0, 3, 0, 1) + struct.pack(">HH", 0, 0)
+        fst = b"FST\0" + struct.pack(">II", 0x20, 0) + bytes(0x14) + root + directory + file + names
+        with tempfile.TemporaryDirectory() as tmp:
+            work = P(tmp) / "w"
+            build = work / "B"
+            build.mkdir(parents=True)
+            (work / "00000000.app").write_bytes(b"")
+            real_read = fix_wup.read_tmd
+            real_decrypt = fix_wup.decrypt_content
+            fix_wup.read_tmd = lambda _p: [{"id": 0, "index": 0, "type": 0, "size": 0}]
+            fix_wup.decrypt_content = lambda _s, _c, plain: plain.write_bytes(fst)
+            try:
+                with self.assertRaises(ValueError):
+                    fix_wup.unpack(P(tmp), build, work)
+            finally:
+                fix_wup.read_tmd, fix_wup.decrypt_content = real_read, real_decrypt
+            self.assertFalse((P(tmp) / "evil").exists())
+
     def test_a_hashed_content_loses_its_hash_tables(self) -> None:
         import tempfile
         from pathlib import Path as P

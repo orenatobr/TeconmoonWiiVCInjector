@@ -137,8 +137,11 @@ def unpack(wup: Path, build: Path, work: Path) -> None:
     c0 = next(c for c in contents if c["index"] == 0)
     fst = plains[0].read_bytes()
     logger.info("FST ok (content %08X)", c0["id"])
+    base = build.resolve()
     for path, index, off, length in parse_fst(fst):
-        dest = build / path
+        dest = (build / path).resolve()
+        if not dest.is_relative_to(base) or dest == base:
+            raise ValueError(f"FST entry escapes the build folder: {path!r}")
         dest.parent.mkdir(parents=True, exist_ok=True)
         with plains[index].open("rb") as fin, dest.open("wb") as fout:
             fin.seek(off)

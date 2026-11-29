@@ -169,6 +169,22 @@ class FixWupTest(unittest.TestCase):
                 fix_wup.read_tmd, fix_wup.decrypt_content = real_read, real_decrypt
             self.assertFalse((P(tmp) / "evil").exists())
 
+    def test_replace_keeps_the_old_package_and_ignores_appledouble_files(self) -> None:
+        import tempfile
+        from pathlib import Path as P
+
+        with tempfile.TemporaryDirectory() as tmp:
+            old, fixed, backup = P(tmp) / "old" / "pkg", P(tmp) / "fixed", P(tmp) / "backup"
+            old.mkdir(parents=True)
+            fixed.mkdir()
+            (old / "a").write_bytes(b"old")
+            (fixed / "a").write_bytes(b"new")
+            (fixed / "._a").write_bytes(b"macOS metadata")
+            fix_wup.replace(old, fixed, backup)
+            self.assertEqual((old / "a").read_bytes(), b"new")
+            self.assertEqual((backup / "pkg" / "a").read_bytes(), b"old")
+            self.assertEqual(sorted(f.name for f in old.iterdir()), ["a"])
+
     def test_a_hashed_content_loses_its_hash_tables(self) -> None:
         import tempfile
         from pathlib import Path as P

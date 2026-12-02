@@ -389,17 +389,31 @@ E0000000 80008000 //end
             T("nincfg: no Force Progressive, no Patch PAL50", (Video(SDCardWindow.BuildConfig(opt, false, 0, 0, 0, 2, 640, 0)) & 0x20) == 0);
 
             // --- writing to the SD card must report an error, not crash the app
-            var staged = Path.Combine(tmp, "staged", "apps", "nintendont");
+            var stagedRoot = Path.Combine(tmp, "staged");
+            var staged = Path.Combine(stagedRoot, "apps", "nintendont");
             Directory.CreateDirectory(staged);
             File.WriteAllBytes(Path.Combine(staged, "boot.dol"), new byte[] { 1 });
+            File.WriteAllBytes(Path.Combine(stagedRoot, "nincfg.bin"), new byte[] { 7 });
             var goodDrive = Path.Combine(tmp, "sd") + Path.DirectorySeparatorChar;
-            Directory.CreateDirectory(goodDrive);
-            T("sd write: success returns no error", SDCardWindow.TryFileOp(() => SDCardWindow.InstallToDrive(staged, goodDrive)) == null
+            Directory.CreateDirectory(Path.Combine(goodDrive, "apps", "nintendont"));
+            File.WriteAllBytes(Path.Combine(goodDrive, "apps", "nintendont", "boot.dol"), new byte[] { 9, 9 });
+            File.WriteAllBytes(Path.Combine(goodDrive, "apps", "nintendont", "old.txt"), new byte[] { 9 });
+            File.WriteAllBytes(Path.Combine(goodDrive, "nincfg.bin"), new byte[] { 9, 9, 9 });
+            File.SetAttributes(Path.Combine(goodDrive, "nincfg.bin"), FileAttributes.ReadOnly);
+            T("sd write: success returns no error", SDCardWindow.TryFileOp(() => SDCardWindow.InstallToDrive(stagedRoot, goodDrive)) == null
                 && File.Exists(Path.Combine(goodDrive, "apps", "nintendont", "boot.dol")));
+            T("sd write: the files already on the card are replaced, not merged",
+                File.ReadAllBytes(Path.Combine(goodDrive, "apps", "nintendont", "boot.dol")).SequenceEqual(new byte[] { 1 }) && !File.Exists(Path.Combine(goodDrive, "apps", "nintendont", "old.txt")));
+            T("sd write: nincfg.bin goes to the card root and replaces the one there, even a read only one",
+                File.ReadAllBytes(Path.Combine(goodDrive, "nincfg.bin")).SequenceEqual(new byte[] { 7 }));
+            var noCfgRoot = Path.Combine(tmp, "staged-nocfg"); Directory.CreateDirectory(Path.Combine(noCfgRoot, "apps", "nintendont"));
+            File.WriteAllBytes(Path.Combine(noCfgRoot, "apps", "nintendont", "boot.dol"), new byte[] { 2 });
+            T("sd write: a staging without nincfg.bin leaves the card's one alone",
+                SDCardWindow.TryFileOp(() => SDCardWindow.InstallToDrive(noCfgRoot, goodDrive)) == null && File.ReadAllBytes(Path.Combine(goodDrive, "nincfg.bin")).SequenceEqual(new byte[] { 7 }));
             var notADrive = Path.Combine(tmp, "not-a-drive");   // a file, so nothing can be created under it (also true when run as root)
             File.WriteAllBytes(notADrive, new byte[] { 1 });
             T("sd write: an unwritable drive returns the error instead of throwing",
-                SDCardWindow.TryFileOp(() => SDCardWindow.InstallToDrive(staged, notADrive + Path.DirectorySeparatorChar)) is { Length: > 0 });
+                SDCardWindow.TryFileOp(() => SDCardWindow.InstallToDrive(stagedRoot, notADrive + Path.DirectorySeparatorChar)) is { Length: > 0 });
             T("sd write: other exceptions still surface", Throws(() => SDCardWindow.TryFileOp(() => throw new InvalidOperationException("bug"))));
 
             // --- GameCube images: CISO, RVZ and NKit are detected, and the game id is read from inside them
@@ -556,25 +570,65 @@ E0000000 80008000 //end
                 Metadata.GcnBooterPath(gcOpts, AppContext.BaseDirectory, tmp).EndsWith(Path.Combine("autobooter", "nintendont_force_43_interlaced_autobooter.dol")));
             T("autobooter: without a shipped copy the tools folder is used",
                 Metadata.GcnBooterPath(new BuildOptions(), tmp, "/tools") == Path.Combine("/tools", "DOL", "nintendont_default_autobooter.dol"));
-            // --- downloading the latest Teconmoon Nintendont from GitHub
+            // --- downloading the latest Teconmoon Nintendont from GitHub: one zip (app/nintendont/*, nincfg.bin)
             var tnDol = new byte[1_200_000]; tnDol[2] = 1;
             var tnMeta = System.Text.Encoding.UTF8.GetBytes("<?xml version=\"1.0\"?><app version=\"1\"></app>");
             var tnPng = new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3 };
+            var tnCfg = new byte[548]; tnCfg[0] = 0x01; tnCfg[1] = 0x07; tnCfg[2] = 0x0C; tnCfg[3] = 0xF6; tnCfg[7] = 11;
             var tnHtml = System.Text.Encoding.UTF8.GetBytes("<html>404: Not Found</html>");
-            T("nintendont download: a real boot.dol, meta.xml and icon.png pass the check",
-                SDCardWindow.CheckTeconmoonFile("boot.dol", tnDol) == null && SDCardWindow.CheckTeconmoonFile("meta.xml", tnMeta) == null && SDCardWindow.CheckTeconmoonFile("icon.png", tnPng) == null);
+            T("nintendont download: a real boot.dol, meta.xml, icon.png and nincfg.bin pass the check",
+                SDCardWindow.CheckTeconmoonFile("boot.dol", tnDol) == null && SDCardWindow.CheckTeconmoonFile("meta.xml", tnMeta) == null
+                && SDCardWindow.CheckTeconmoonFile("icon.png", tnPng) == null && SDCardWindow.CheckTeconmoonFile("nincfg.bin", tnCfg) == null);
             T("nintendont download: an error page does not pass for any of them",
                 SDCardWindow.CheckTeconmoonFile("boot.dol", tnHtml) != null && SDCardWindow.CheckTeconmoonFile("meta.xml", tnHtml) != null && SDCardWindow.CheckTeconmoonFile("icon.png", tnHtml) != null
-                && SDCardWindow.CheckTeconmoonFile("other.bin", tnDol) != null);
+                && SDCardWindow.CheckTeconmoonFile("nincfg.bin", tnHtml) != null && SDCardWindow.CheckTeconmoonFile("other.bin", tnDol) != null);
+            static byte[] MakeZip(params (string Name, byte[] Data)[] files)
+            {
+                using var ms = new MemoryStream();
+                using (var za = new System.IO.Compression.ZipArchive(ms, System.IO.Compression.ZipArchiveMode.Create, true))
+                    foreach (var (name, data) in files) { using var es = za.CreateEntry(name).Open(); es.Write(data); }
+                return ms.ToArray();
+            }
+            // what the fork publishes: the folder inside the zip is "app", the Homebrew Channel one on the card is "apps"
+            var tnZip = MakeZip(("app/nintendont/boot.dol", tnDol), ("app/nintendont/icon.png", tnPng), ("app/nintendont/meta.xml", tnMeta), ("nincfg.bin", tnCfg));
+            HttpResponseMessage Release(HttpRequestMessage req) => req.RequestUri!.AbsoluteUri switch
+            {
+                "https://api.github.com/repos/orenatobr/Nintendont/releases/latest" => new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+                { Content = new StringContent("{\"tag_name\":\"v6.511\",\"assets\":[{\"name\":\"notes.txt\",\"browser_download_url\":\"https://x/notes.txt\"},{\"name\":\"source.zip\",\"browser_download_url\":\"https://x/source.zip\"},{\"name\":\"nintendont_v6.511.zip\",\"browser_download_url\":\"https://x/nintendont_v6.511.zip\"}]}") },
+                "https://x/nintendont_v6.511.zip" => new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new ByteArrayContent(tnZip) },
+                _ => new HttpResponseMessage(System.Net.HttpStatusCode.NotFound),
+            };
             var tnDir = Path.Combine(tmp, "nin-dl"); Directory.CreateDirectory(tnDir);
-            using (var tnGood = new HttpClient(new StubHandler(req => new HttpResponseMessage(System.Net.HttpStatusCode.OK)
-            { Content = new ByteArrayContent(req.RequestUri!.AbsoluteUri.EndsWith("boot.dol") ? tnDol : req.RequestUri!.AbsoluteUri.EndsWith("meta.xml") ? tnMeta : tnPng) })))
-                T("nintendont download: the three files are fetched and written", Task.Run(() => SDCardWindow.DownloadTeconmoon(tnDir, tnGood)).GetAwaiter().GetResult() == null
-                    && File.ReadAllBytes(Path.Combine(tnDir, "boot.dol")).Length == tnDol.Length && File.Exists(Path.Combine(tnDir, "meta.xml")) && File.Exists(Path.Combine(tnDir, "icon.png")));
+            using (var tnGood = new HttpClient(new StubHandler(Release)))
+                T("nintendont download: the zip of the latest release is fetched and laid out like the card (app becomes apps)",
+                    Task.Run(() => SDCardWindow.DownloadTeconmoon(tnDir, tnGood)).GetAwaiter().GetResult() == null
+                    && File.ReadAllBytes(Path.Combine(tnDir, "apps", "nintendont", "boot.dol")).Length == tnDol.Length
+                    && File.Exists(Path.Combine(tnDir, "apps", "nintendont", "meta.xml")) && File.Exists(Path.Combine(tnDir, "apps", "nintendont", "icon.png"))
+                    && File.ReadAllBytes(Path.Combine(tnDir, "nincfg.bin")).SequenceEqual(tnCfg) && !Directory.Exists(Path.Combine(tnDir, "app")));
+            var tnDirApps = Path.Combine(tmp, "nin-dl-apps"); Directory.CreateDirectory(tnDirApps);
+            var tnZipApps = MakeZip(("apps/nintendont/boot.dol", tnDol), ("apps/nintendont/icon.png", tnPng), ("apps/nintendont/meta.xml", tnMeta), ("nincfg.bin", tnCfg), ("../../escape.txt", tnCfg), ("readme.txt", tnCfg));
+            using (var tnApps = new HttpClient(new StubHandler(r => r.RequestUri!.AbsoluteUri.EndsWith("/latest") ? Release(r) : new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new ByteArrayContent(tnZipApps) })))
+                T("nintendont download: a zip that already says apps works, and entries that are not the four files are never written",
+                    Task.Run(() => SDCardWindow.DownloadTeconmoon(tnDirApps, tnApps)).GetAwaiter().GetResult() == null
+                    && File.Exists(Path.Combine(tnDirApps, "apps", "nintendont", "boot.dol")) && !File.Exists(Path.Combine(tmp, "escape.txt")) && !File.Exists(Path.Combine(tnDirApps, "readme.txt")));
             var tnDirBad = Path.Combine(tmp, "nin-dl-bad"); Directory.CreateDirectory(tnDirBad);
-            using (var tnBad = new HttpClient(new StubHandler(_ => new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new ByteArrayContent(tnHtml) })))
-                T("nintendont download: an error page instead of boot.dol fails and writes nothing",
-                    Task.Run(() => SDCardWindow.DownloadTeconmoon(tnDirBad, tnBad)).GetAwaiter().GetResult() is { } tnWhy && tnWhy.Contains("boot.dol") && !File.Exists(Path.Combine(tnDirBad, "boot.dol")));
+            var tnZipBad = MakeZip(("app/nintendont/boot.dol", tnHtml), ("app/nintendont/icon.png", tnPng), ("app/nintendont/meta.xml", tnMeta), ("nincfg.bin", tnCfg));
+            using (var tnBad = new HttpClient(new StubHandler(r => r.RequestUri!.AbsoluteUri.EndsWith("/latest") ? Release(r) : new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new ByteArrayContent(tnZipBad) })))
+                T("nintendont download: an error page inside the zip fails and writes nothing",
+                    Task.Run(() => SDCardWindow.DownloadTeconmoon(tnDirBad, tnBad)).GetAwaiter().GetResult() is { } tnWhy && tnWhy.Contains("boot.dol")
+                    && Directory.GetFileSystemEntries(tnDirBad).Length == 0);
+            var tnZipShort = MakeZip(("app/nintendont/boot.dol", tnDol), ("app/nintendont/icon.png", tnPng), ("app/nintendont/meta.xml", tnMeta));
+            using (var tnShort = new HttpClient(new StubHandler(r => r.RequestUri!.AbsoluteUri.EndsWith("/latest") ? Release(r) : new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new ByteArrayContent(tnZipShort) })))
+                T("nintendont download: a zip without nincfg.bin fails and writes nothing",
+                    Task.Run(() => SDCardWindow.DownloadTeconmoon(tnDirBad, tnShort)).GetAwaiter().GetResult() is { } tnW3 && tnW3.Contains("nincfg.bin")
+                    && Directory.GetFileSystemEntries(tnDirBad).Length == 0);
+            using (var tnNotZip = new HttpClient(new StubHandler(r => r.RequestUri!.AbsoluteUri.EndsWith("/latest") ? Release(r) : new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new ByteArrayContent(tnHtml) })))
+                T("nintendont download: a download that is not a zip gives a reason, not an exception",
+                    Task.Run(() => SDCardWindow.DownloadTeconmoon(tnDirBad, tnNotZip)).GetAwaiter().GetResult() is { Length: > 0 });
+            using (var tnNoAsset = new HttpClient(new StubHandler(_ => new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent("{\"assets\":[]}") })))
+                T("nintendont download: a release without a zip gives a reason", Task.Run(() => SDCardWindow.DownloadTeconmoon(tnDirBad, tnNoAsset)).GetAwaiter().GetResult() is { } tnW4 && tnW4.Contains("zip"));
+            using (var tnJunk = new HttpClient(new StubHandler(_ => new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent("<html>rate limited</html>") })))
+                T("nintendont download: an answer that is not JSON gives a reason, not an exception", Task.Run(() => SDCardWindow.DownloadTeconmoon(tnDirBad, tnJunk)).GetAwaiter().GetResult() is { Length: > 0 });
             using (var tnOff = new HttpClient(new StubHandler(_ => throw new HttpRequestException("offline"))))
                 T("nintendont download: no connection gives a reason, not an exception", Task.Run(() => SDCardWindow.DownloadTeconmoon(tnDirBad, tnOff)).GetAwaiter().GetResult() is { } tnW2 && tnW2.Contains("offline"));
             T("nintendont source: upstream still available when the build is shipped", SDCardWindow.ChooseNintendontSource(true, tmp) == (SDCardWindow.NintendontSource.Upstream, null));

@@ -28,7 +28,7 @@
             </Button>
             <local:WfLabel Name="ActionStatus" Grid.Column="1" Classes="sub" VerticalAlignment="Center" Text="" />
           </Grid>
-          <local:WfLabel Classes="sub" Text="Downloads the latest Teconmoon build of Nintendont from this project's GitHub (the build bundled with the app if you are offline). It reads per game settings (teconmoon/) and cheat codes (codes/) from the card, and keeps PAL discs at 50 Hz unless a game's own settings say otherwise." />
+          <local:WfLabel Classes="sub" Text="Downloads the zip of the latest Teconmoon build of Nintendont from GitHub and extracts it on the card, replacing apps/nintendont and nincfg.bin (the build bundled with the app is installed if you are offline, without nincfg.bin). It reads per game settings (teconmoon/) and cheat codes (codes/) from the card, and keeps PAL discs at 50 Hz unless a game's own settings say otherwise." />
           <CheckBox Name="NintendontUpstream" Content="Install the plain upstream Nintendont instead"
                     ToolTip.Tip="Downloads FIX94's latest loader.dol from GitHub. It does not stop Force Progressive from delaying the audio of PAL games." />
         </StackPanel>

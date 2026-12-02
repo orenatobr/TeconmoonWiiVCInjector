@@ -111,13 +111,17 @@ public partial class SDCardWindow : Window
         return NintendontFiles.All(f => File.Exists(Path.Combine(dir, f))) ? (NintendontSource.Teconmoon, dir) : (NintendontSource.Unavailable, null);
     }
 
-    /// <summary>The only files an install puts under apps/nintendont on the SD card.</summary>
+    /// <summary>The only files an install puts under apps/nintendont on the SD card (the bundled fallback and the upstream build have no nincfg.bin).</summary>
     static readonly string[] NintendontFiles = { "boot.dol", "meta.xml", "icon.png" };
 
-    /// <summary>Where the Teconmoon Nintendont lives: the loader is the latest release of the fork, the Homebrew Channel files come from its teconmoon branch.</summary>
-    internal static string TeconmoonUrl(string file) => file == "boot.dol"
-        ? "https://github.com/orenatobr/Nintendont/releases/latest/download/boot.dol"
-        : "https://raw.githubusercontent.com/orenatobr/Nintendont/teconmoon/nintendont/" + file;
+    /// <summary>The files of the latest Teconmoon release zip, as they sit on the card: the Homebrew Channel app and the default config at the root.</summary>
+    static readonly string[] TeconmoonCardFiles = { "apps/nintendont/boot.dol", "apps/nintendont/meta.xml", "apps/nintendont/icon.png", "nincfg.bin" };
+
+    /// <summary>Largest file taken from the release zip (boot.dol is 1.7 MB), so a hostile zip cannot fill the memory.</summary>
+    const long MaxZipEntryBytes = 8_000_000;
+
+    /// <summary>Where the latest Teconmoon Nintendont is published: a zip attached to the latest release of the fork.</summary>
+    const string TeconmoonReleaseApi = "https://api.github.com/repos/orenatobr/Nintendont/releases/latest";
 
     /// <summary>Checks a downloaded file looks like what its name says (not an error page). Returns the problem, or null.</summary>
     internal static string? CheckTeconmoonFile(string name, byte[] data) => name switch
@@ -125,19 +129,56 @@ public partial class SDCardWindow : Window
         "boot.dol" => data.Length > 1_000_000 && data[0] == 0 && data[1] == 0 && data[2] == 1 && data[3] == 0 ? null : "boot.dol is not a DOL file",
         "meta.xml" => System.Text.Encoding.UTF8.GetString(data).Contains("<app") ? null : "meta.xml is not the app metadata",
         "icon.png" => data.Length > 8 && data[0] == 0x89 && data[1] == 0x50 && data[2] == 0x4E && data[3] == 0x47 ? null : "icon.png is not a PNG",
+        "nincfg.bin" => data.Length > 16 && data[0] == 0x01 && data[1] == 0x07 && data[2] == 0x0C && data[3] == 0xF6 ? null : "nincfg.bin is not a Nintendont config",
         _ => "unknown file " + name,
     };
 
-    /// <summary>Downloads the three files of the latest Teconmoon Nintendont into <paramref name="dest"/>. Returns why it failed, or null when all three arrived and look right.</summary>
+    /// <summary>Downloads the zip of the latest Teconmoon Nintendont release and lays its four files out under <paramref name="dest"/> the way they sit on the card
+    /// (<c>apps/nintendont/boot.dol, meta.xml, icon.png</c> and <c>nincfg.bin</c>). The zip says <c>app/</c>; the Homebrew Channel reads <c>apps/</c>, so that is where they go.
+    /// Nothing is written unless all four arrived and look right. Returns why it failed, or null.</summary>
     internal static async Task<string?> DownloadTeconmoon(string dest, HttpClient http)
     {
-        foreach (var f in NintendontFiles)
+        byte[] zip;
+        try
         {
-            byte[] data;
-            try { data = await http.GetByteArrayAsync(TeconmoonUrl(f)); }
-            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException) { return $"{f}: {ex.Message}"; }
-            if (CheckTeconmoonFile(f, data) is { } bad) return bad;
-            await File.WriteAllBytesAsync(Path.Combine(dest, f), data);
+            using var req = new HttpRequestMessage(HttpMethod.Get, TeconmoonReleaseApi);
+            req.Headers.UserAgent.ParseAdd("TeconMoonWiiVCInjector");   // the GitHub API refuses requests without one
+            using var res = await http.SendAsync(req);
+            res.EnsureSuccessStatusCode();
+            using var doc = System.Text.Json.JsonDocument.Parse(await res.Content.ReadAsStringAsync());
+            var url = doc.RootElement.GetProperty("assets").EnumerateArray()
+                .Where(a => a.GetProperty("name").GetString() is { } n && n.StartsWith("nintendont", StringComparison.OrdinalIgnoreCase) && n.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+                .Select(a => a.GetProperty("browser_download_url").GetString())
+                .FirstOrDefault();
+            if (url == null) return "the latest release has no zip";
+            zip = await http.GetByteArrayAsync(url);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException or KeyNotFoundException or InvalidOperationException)
+        { return ex.Message; }
+
+        var files = new Dictionary<string, byte[]>();
+        try
+        {
+            using var za = new ZipArchive(new MemoryStream(zip), ZipArchiveMode.Read);
+            foreach (var target in TeconmoonCardFiles)
+            {
+                // only the four known names are ever read, so no other entry path (../, absolute) reaches the disk
+                var entry = za.Entries.FirstOrDefault(e => (e.FullName.StartsWith("app/", StringComparison.Ordinal) ? "apps/" + e.FullName[4..] : e.FullName) == target);
+                if (entry == null) return $"{target} is missing from the zip";
+                if (entry.Length > MaxZipEntryBytes) return $"{target} is too big";
+                using var ms = new MemoryStream();
+                using (var es = entry.Open()) await es.CopyToAsync(ms);
+                var data = ms.ToArray();
+                if (CheckTeconmoonFile(Path.GetFileName(target), data) is { } bad) return bad;
+                files[target] = data;
+            }
+        }
+        catch (InvalidDataException ex) { return "the download is not a zip: " + ex.Message; }
+        foreach (var (target, data) in files)
+        {
+            var path = Path.Combine(dest, target);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            await File.WriteAllBytesAsync(path, data);
         }
         return null;
     }
@@ -152,15 +193,20 @@ public partial class SDCardWindow : Window
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return ex.Message; }
     }
 
-    /// <summary>Copies the staged Nintendont files to <c>apps/nintendont</c> on the drive, replacing what is there.</summary>
-    /// <param name="stagedDir">Folder holding the files to install.</param>
+    /// <summary>Puts the staged Nintendont files on the card: <c>apps/nintendont</c> is replaced as a whole, and <c>nincfg.bin</c> (when staged) replaces the one at the card root.</summary>
+    /// <param name="stagedRoot">Folder laid out like the card: <c>apps/nintendont/*</c> and, optionally, <c>nincfg.bin</c>.</param>
     /// <param name="drive">Mount point of the SD card, ending with a slash.</param>
-    internal static void InstallToDrive(string stagedDir, string drive)
+    internal static void InstallToDrive(string stagedRoot, string drive)
     {
         var sd = Path.Combine(drive, "apps", "nintendont");
         if (Directory.Exists(sd)) Directory.Delete(sd, true);
         Directory.CreateDirectory(sd);
-        foreach (var f in new DirectoryInfo(stagedDir).GetFiles()) f.CopyTo(Path.Combine(sd, f.Name), true);
+        foreach (var f in new DirectoryInfo(Path.Combine(stagedRoot, "apps", "nintendont")).GetFiles()) f.CopyTo(Path.Combine(sd, f.Name), true);
+        var cfg = Path.Combine(stagedRoot, "nincfg.bin");
+        if (!File.Exists(cfg)) return;
+        var target = Path.Combine(drive, "nincfg.bin");
+        if (File.Exists(target)) File.SetAttributes(target, FileAttributes.Normal);   // a read only copy must not stop the replacement
+        File.Copy(cfg, target, true);
     }
 
     const string DriveHint = "Pick another drive (system volumes such as Recovery are not writable). If this is your SD card, check that it is writable and that TeconMoonWiiVCInjector may access removable volumes.";
@@ -178,17 +224,11 @@ public partial class SDCardWindow : Window
             Directory.CreateDirectory(tempPath);
             if (source != NintendontSource.Upstream)
             {
-                // The latest Teconmoon build from the orenatobr/Nintendont fork on GitHub. boot.dol, meta.xml and icon.png come together, so the version shown
-                // in the Homebrew Channel matches the loader. Without a connection the build bundled with the app is installed.
-                var latestDir = Path.Combine(Path.GetTempPath(), "TeconMoonWiiVCInjector", "SOURCETEMP", "Latest");
-                if (Directory.Exists(latestDir)) Directory.Delete(latestDir, true);
-                Directory.CreateDirectory(latestDir);
-                var why = await DownloadTeconmoon(latestDir, Http);
-                if (why == null)
-                {
-                    foreach (var f in NintendontFiles) File.Copy(Path.Combine(latestDir, f), Path.Combine(tempPath, f), true);
-                    note = "This is the latest Teconmoon Nintendont from GitHub.";
-                }
+                // The zip of the latest release of the orenatobr/Nintendont fork on GitHub: boot.dol, meta.xml and icon.png come together, so the version shown
+                // in the Homebrew Channel matches the loader, and its nincfg.bin replaces the one on the card. Without a connection the build bundled with the app
+                // is installed (no nincfg.bin there, the card's own stays).
+                var why = await DownloadTeconmoon(downloadPath, Http);
+                if (why == null) note = "This is the latest Teconmoon Nintendont from GitHub. Its nincfg.bin replaced the one on the card, so generate yours again if you changed it.";
                 else if (bundledDir != null)
                 {
                     foreach (var f in NintendontFiles) File.Copy(Path.Combine(bundledDir, f), Path.Combine(tempPath, f), true);
@@ -214,7 +254,7 @@ public partial class SDCardWindow : Window
         if (_driveSpecified)
         {
             int codes = 0, games = 0; var skippedCodes = new List<string>();
-            if (TryFileOp(() => { InstallToDrive(tempPath, _selectedDrive); codes = CheatCodes.CopyLibraryTo(_selectedDrive, null, null, skippedCodes); games = GameSettings.CopyLibraryTo(_selectedDrive); }) is { } err)
+            if (TryFileOp(() => { InstallToDrive(downloadPath, _selectedDrive); codes = CheatCodes.CopyLibraryTo(_selectedDrive, null, null, skippedCodes); games = GameSettings.CopyLibraryTo(_selectedDrive); }) is { } err)
             {
                 await Info(this, $"Could not write to {_selectedDrive}: {err}\n{DriveHint}", "Error");
                 return;

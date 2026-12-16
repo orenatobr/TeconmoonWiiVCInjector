@@ -20,9 +20,9 @@ SECTIONS
 {
     .cal   : { *(.rodata*) } > printf_helpers
     .main  : { *(.text.translate_out) *(.text.classic_data) *(.text.read_reply) } > printf_engine
-    .out   : { *(.text.procon_out_entry) *(.text.procon_out) *(.text.zero) } > debug_strings2
+    .in    : { *(.text.procon_in) } > debug_strings2
+    .out   : { *(.text.procon_out_entry) *(.text.procon_out) *(.text.zero) } > printf_table
     .small : { *(.text.memory) *(.text.translate_in) } > format_helpers
-    .in    : { *(.text.procon_in) } > printf_table
     .rest  : { *(.text.data_report) *(.text.find) } > debug_strings
     .bss (NOLOAD) : { *(.bss*) } > state
     .stray : { *(.text*) *(.data*) } > printf_helpers

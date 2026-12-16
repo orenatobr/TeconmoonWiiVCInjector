@@ -399,7 +399,9 @@ void procon_in(u8 *xfer)
     if (buf[8] != 0xa1 || buf[9] < 0x20 || buf[9] > 0x3f)
         return;
     acl = buf[2] | (u32)buf[3] << 8;
-    if ((buf[1] & 0x30) == 0x20 && acl + 4 == len && acl >= 6) {
+    /* only whole reports: the layouts are read and written in full, so the length can only shrink */
+    n = buf[9] == 0x20 ? 7 : buf[9] == 0x22 ? 5 : 22;
+    if ((buf[1] & 0x30) == 0x20 && acl + 4 == len && acl >= n + 5) {
         n = translate_in(buf + 9, find(buf[0]));
         if (n) { /* HID header 0xA1 + report, then the L2CAP, ACL and transfer lengths */
             buf[2] = n + 5;
@@ -423,8 +425,11 @@ u32 procon_out(u8 *report, u32 handle, u32 emulating, const u8 *transfer)
     u8 *const *vectors = *(u8 *const *const *)(transfer + 0xc);
     if (!emulating && *vectors[0] == 0x02) {
         u8 *buf = report - 9;
-        translate_out(report, find(handle));
-        fw_sync_after_write(buf, 4 + (buf[2] | (u32)buf[3] << 8));
+        u32 acl = buf[2] | (u32)buf[3] << 8, need = report[0] == 0x16 || report[0] == 0x17 ? 7 : report[0] == 0x12 ? 3 : 2;
+        if (acl >= need + 5) {
+            translate_out(report, find(handle));
+            fw_sync_after_write(buf, 4 + acl);
+        }
     }
     return fw_output_activity(report, handle, emulating);
 }

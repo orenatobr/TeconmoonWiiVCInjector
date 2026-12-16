@@ -383,6 +383,16 @@ class ProController(unittest.TestCase):
         link.connect()
         self.assertEqual(self.fw.to_controller(0x0B, out, emulating=1), out)
 
+    def test_a_truncated_report_is_passed_on_as_it_came(self) -> None:
+        link = self.link()
+        link.connect()
+        link.send(bytes([0x12, 0x04, 0x37]))
+        for report in (bytes([0x3D]) + bytes(8), bytes([0x21]) + bytes(20), bytes([0x20, 0, 0]), bytes([0x22, 0, 0])):
+            with self.subTest(report=report.hex()):
+                self.assertEqual(self.fw.to_game(0x0B, report), report)
+        short = bytes([0x17, 0x00, 0x00])
+        self.assertEqual(self.fw.to_controller(0x0B, short), short)
+
     def test_an_old_report_in_a_read_buffer_is_not_taken_for_a_new_one(self) -> None:
         link = self.link()
         link.connect()

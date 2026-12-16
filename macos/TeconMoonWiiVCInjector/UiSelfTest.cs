@@ -225,6 +225,16 @@ E0000000 80008000 //end
                 w.PackedTitleLine1.Text ?? "");
             var o = w.GatherOptions("/tmp/out");
             T("gather options", o.System == "wii" && o.GamePath == wiiPath && o.DrcUse == "1" && o.Passthrough && !o.C2wPatch && !o.VideoModeChange && o.Title2 == null);
+            T("wii: Pro Controller patch on by default", o.ProController && w.ProController.IsEnabled);
+            w.ProController.IsChecked = false;
+            T("wii: Pro Controller patch can be left out", !w.GatherOptions("/tmp/out").ProController);
+            w.WiiHomebrew.IsChecked = true;
+            T("homebrew: no Pro Controller patch", !w.ProController.IsEnabled && !w.GatherOptions("/tmp/out").ProController);
+            w.GCRetail.IsChecked = true;
+            T("gamecube: no Pro Controller patch (Nintendont has its own)", !w.GatherOptions("/tmp/out").ProController);
+            w.WiiRetail.IsChecked = true;
+            T("wii again: Pro Controller patch back on", w.GatherOptions("/tmp/out").ProController);
+            w.LoadGameFile(wiiPath).GetAwaiter().GetResult();
 
             w.GCRetail.IsChecked = true;
             w.LoadGameFile(wiiPath).GetAwaiter().GetResult();
@@ -861,6 +871,31 @@ E0000000 80008000 //end
                 CheatCodes.CopyLibraryTo(card, lib, offSettings) == 2 && File.Exists(Path.Combine(card, "codes", "GEAP8P.gct"))
                 && File.ReadAllBytes(Path.Combine(card, "codes", "GMSE01.gct")) is { } kept && kept.SequenceEqual(CheatCodes.BuildGct(CheatCodes.ParseText("$Infinite Lives\n04003108 00000063\n"))));
             T("cheats sd: an empty library copies nothing and makes no folder", CheatCodes.CopyLibraryTo(Path.Combine(tmp, "card2"), Path.Combine(tmp, "nolib")) == 0 && !Directory.Exists(Path.Combine(tmp, "card2", "codes")));
+
+            // --- Pro Controller patch of fw.img (the real firmware is Nintendo's, so a made-up file stands in for it)
+            var shipped = System.Text.Json.JsonSerializer.Deserialize<ProControllerPatch.Doc>(File.ReadAllText(ProControllerPatch.ShippedPath))!;
+            var spans = shipped.Edits.Select(e => (e.Offset, End: e.Offset + e.New.Length / 2)).OrderBy(x => x.Offset).ToList();
+            T("pro controller: the shipped patch is for the r590 fw.img, edits inside it and apart",
+                shipped.Size == 1785497 && spans.Count > 0 && spans[^1].End <= shipped.Size && spans.Zip(spans.Skip(1)).All(p => p.First.End <= p.Second.Offset));
+            var fwPath = Path.Combine(tmp, "fw.img");
+            var base_ = Enumerable.Range(0, 64).Select(i => (byte)i).ToArray();
+            var patchFile = Path.Combine(tmp, "fw-patch.json");
+            string Sha(int at, int n) => Convert.ToHexString(System.Security.Cryptography.SHA1.HashData(base_.AsSpan(at, n))).ToLowerInvariant();
+            File.WriteAllText(patchFile, System.Text.Json.JsonSerializer.Serialize(new ProControllerPatch.Doc(64,
+                [new(4, Sha(4, 2), "aabb"), new(32, Sha(32, 3), "ccddee")])));
+            File.WriteAllBytes(fwPath, base_);
+            var first = ProControllerPatch.Apply(fwPath, patchFile);
+            var patchedFw = File.ReadAllBytes(fwPath);
+            T("pro controller: patches the named bytes and only them",
+                first && patchedFw[4] == 0xAA && patchedFw[5] == 0xBB && patchedFw[32] == 0xCC && patchedFw[34] == 0xEE
+                && patchedFw.Where((v, i) => v != base_[i]).Count() == 5);
+            T("pro controller: a patched file is left as it is", !ProControllerPatch.Apply(fwPath, patchFile) && File.ReadAllBytes(fwPath).SequenceEqual(patchedFw));
+            var other = base_.ToArray(); other[33] = 0;
+            File.WriteAllBytes(fwPath, other);
+            T("pro controller: another firmware is refused and not half patched",
+                Throws<InvalidDataException>(() => ProControllerPatch.Apply(fwPath, patchFile)) && File.ReadAllBytes(fwPath).SequenceEqual(other));
+            File.WriteAllBytes(fwPath, base_[..63]);
+            T("pro controller: a file of another size is refused", Throws<InvalidDataException>(() => ProControllerPatch.Apply(fwPath, patchFile)));
         }
         catch (Exception ex)
         {

@@ -29,6 +29,11 @@ jobs:
         run: macos/nintendont-teconmoon/test-gamesettings.sh
       - name: GameCube autobooter patcher
         run: python3 macos/autobooter/test_patch_autobooter.py
+      - name: Pro Controller patch of built WUPs (the firmware tests need Nintendo's fw.img and are skipped here)
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet pycryptodome==3.23.0
+          cd macos/procon && "$RUNNER_TEMP/venv/bin/python" -m unittest -v test_patch_wup test_procon
       - name: Render both themes
         run: |
           mkdir -p "$RUNNER_TEMP/shots"

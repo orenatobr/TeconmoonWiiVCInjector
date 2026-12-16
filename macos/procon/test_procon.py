@@ -1,0 +1,417 @@
+"""Runs the patched fw.img in an ARM emulator, with a simulated game on one side and a simulated Pro Controller on the other.
+
+The code under test is the shipped patch applied to the real firmware, entered through the two patched instructions, so the
+firmware's own cache, key and encryption functions run too. Only the IOS system calls are stubbed. This proves what the patch
+does to the bytes of the link; it cannot prove how a console, a real controller or a given game behave.
+
+Needs ``pip install unicorn`` and the unpatched r590 fw.img (the app downloads it on the first build; or set FW_IMG). The
+tests are skipped without them.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import struct
+import unittest
+from pathlib import Path
+
+import build
+
+try:
+    from unicorn import UC_ARCH_ARM, UC_HOOK_CODE, UC_MODE_ARM, UC_MODE_BIG_ENDIAN, Uc
+    from unicorn.arm_const import (UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R4,
+                                   UC_ARM_REG_R5, UC_ARM_REG_SP)
+except ImportError:  # pragma: no cover
+    Uc = None
+
+PATCH = build.DEFAULT_OUT
+FW = Path(os.environ.get("FW_IMG", build.DEFAULT_FW))
+ENCRYPT, DECRYPT, SET_KEY = 0x138B3B84, 0x138B3B18, 0x138B3BF0
+STACK, BUFFER, XFER, SCRATCH = 0x13900000, 0x10000000, 0x10001000, 0x10002000
+REQUEST, VECTORS = 0x10003000, 0x10003100
+PRO_ID = bytes.fromhex("0000a4200120")
+CLASSIC_ID = bytes.fromhex("0000a4200101")
+CALIBRATION = bytes.fromhex("e11f80e11f80e11f80e11f80000055aa")
+
+
+def patched_firmware() -> bytes:
+    """The base fw.img with the shipped patch applied."""
+    fw = bytearray(FW.read_bytes())
+    doc = json.loads(PATCH.read_text())
+    assert len(fw) == doc["size"]
+    for e in doc["edits"]:
+        new = bytes.fromhex(e["new"])
+        assert hashlib.sha1(fw[e["offset"]:e["offset"] + len(new)]).hexdigest() == e["old_sha1"]
+        fw[e["offset"]:e["offset"] + len(new)] = new
+    return bytes(fw)
+
+
+class Firmware:
+    """The OH1 module of a fw.img, loaded in an emulator."""
+
+    def __init__(self, fw: bytes) -> None:
+        self.uc = Uc(UC_ARCH_ARM, UC_MODE_ARM | UC_MODE_BIG_ENDIAN)
+        elf = fw[build.elf_start(fw):]
+        self.uc.mem_map(0x138B0000, 0x10000)
+        for p_type, offset, vaddr, filesz, _ in build.elf_segments(elf):
+            if p_type == 1 and 0x138B0000 <= vaddr < 0x138C0000:
+                self.uc.mem_write(vaddr, elf[offset:offset + filesz])
+        for base in (STACK - 0x10000, BUFFER):
+            self.uc.mem_map(base, 0x10000)
+        self.flushed: list[tuple[int, int]] = []
+        self.uc.hook_add(UC_HOOK_CODE, self._syscall, begin=0x138B5E00, end=0x138B6500)
+
+    def _syscall(self, uc: "Uc", address: int, size: int, _: object) -> None:
+        word = struct.unpack(">I", uc.mem_read(address, 4))[0]
+        if word & 0xFFFF001F == 0xE6000010:
+            number = (word >> 5) & 0x7FF
+            if number == 0x40:  # os_sync_after_write
+                self.flushed.append((uc.reg_read(UC_ARM_REG_R0), uc.reg_read(UC_ARM_REG_R1)))
+            uc.reg_write(UC_ARM_REG_R0, 0)
+            uc.reg_write(UC_ARM_REG_PC, uc.reg_read(UC_ARM_REG_LR))
+
+    def run(self, start: int, end: int, **regs: int) -> int:
+        """Runs Thumb code from ``start`` to ``end``; returns r0."""
+        ids = {"r0": UC_ARM_REG_R0, "r1": UC_ARM_REG_R1, "r2": UC_ARM_REG_R2, "r4": UC_ARM_REG_R4, "r5": UC_ARM_REG_R5}
+        self.uc.reg_write(UC_ARM_REG_SP, STACK - 0x100)
+        for name, value in regs.items():
+            self.uc.reg_write(ids[name], value)
+        self.uc.emu_start(start | 1, end, count=200000)
+        assert self.uc.reg_read(UC_ARM_REG_PC) == end, hex(self.uc.reg_read(UC_ARM_REG_PC))
+        return self.uc.reg_read(UC_ARM_REG_R0)
+
+    def call(self, address: int, *args: int) -> int:
+        """Calls a Thumb function with up to three arguments."""
+        self.uc.reg_write(UC_ARM_REG_LR, SCRATCH | 1)
+        return self.run(address, SCRATCH, **{f"r{i}": v for i, v in enumerate(args)})
+
+    def set_key(self, handle: int, key: bytes) -> None:
+        self.uc.mem_write(SCRATCH + 0x100, key)
+        self.uc.reg_write(UC_ARM_REG_LR, SCRATCH | 1)
+        self.uc.reg_write(UC_ARM_REG_SP, STACK - 0x100)
+        from unicorn.arm_const import UC_ARM_REG_R3
+        self.uc.reg_write(UC_ARM_REG_R3, len(key))
+        self.run(SET_KEY, SCRATCH, r0=handle, r1=SCRATCH + 0x100, r2=0)
+
+    def crypt(self, function: int, handle: int, data: bytes, offset: int) -> bytes:
+        from unicorn.arm_const import UC_ARM_REG_R3
+        self.uc.mem_write(SCRATCH + 0x200, data)
+        self.uc.reg_write(UC_ARM_REG_R3, offset)
+        self.call(function, handle, SCRATCH + 0x200, len(data))
+        return bytes(self.uc.mem_read(SCRATCH + 0x200, len(data)))
+
+    def to_game(self, handle: int, report: bytes) -> bytes:
+        """A report arriving from a controller; returns what the game receives."""
+        hid = b"\xa1" + report
+        packet = struct.pack("<HHHH", handle | 0x2000, len(hid) + 4, len(hid), 0x41) + hid
+        return self.event(packet)[9:]
+
+    def event(self, packet: bytes) -> bytes:
+        """Any finished USB transfer of the Bluetooth chip, through the patched completion code."""
+        self.uc.mem_write(BUFFER, packet.ljust(64, b"\0"))
+        self.uc.mem_write(XFER, struct.pack(">IHHI", 0, 0, len(packet), BUFFER).ljust(64, b"\0"))
+        self.run(build.HOOK_IN, build.HOOK_IN + 8, r5=XFER)
+        length = struct.unpack(">H", self.uc.mem_read(XFER + 6, 2))[0]
+        out = bytes(self.uc.mem_read(BUFFER, length))
+        if len(out) >= 9 and out[8] == 0xA1:  # the three lengths must agree
+            assert struct.unpack_from("<HH", out, 2) == (length - 4, length - 8), out.hex()
+        return out
+
+    def to_controller(self, handle: int, report: bytes, emulating: int = 0, endpoint: int = 0x02) -> bytes:
+        """A bulk transfer of the game carrying an output report; returns what reaches the controller."""
+        hid = b"\xa2" + report
+        packet = struct.pack("<HHHH", handle | 0x2000, len(hid) + 4, len(hid), 0x40) + hid
+        self.uc.mem_write(BUFFER, packet)
+        # the request as the firmware holds it: +0xc points at the ioctlv vectors, the first one is the endpoint
+        self.uc.mem_write(REQUEST + 0xC, struct.pack(">I", VECTORS))
+        self.uc.mem_write(VECTORS, struct.pack(">I", VECTORS + 0x40))
+        self.uc.mem_write(VECTORS + 0x40, bytes([endpoint]))
+        self.run(build.HOOK_OUT, build.HOOK_OUT + 4, r0=BUFFER + 9, r1=handle, r2=emulating, r4=REQUEST)
+        return bytes(self.uc.mem_read(BUFFER + 9, len(report)))
+
+
+class Pro:
+    """A Pro Controller as the protocol describes it: a remote whose extension is always there, with ID ....0120."""
+
+    def __init__(self, identifier: bytes = PRO_ID) -> None:
+        self.registers = bytearray(range(256))  # junk everywhere but the ID
+        self.registers[0xFA:] = identifier
+        self.mode = 0x30
+        self.sticks = [0x800, 0x800, 0x800, 0x800]  # LX, RX, LY, RY
+        self.buttons = 0xFFFF  # active low, bytes 8 and 9
+        self.received: list[bytes] = []
+
+    def answer(self, out: bytes) -> list[bytes]:
+        """Input reports the controller sends back for one output report."""
+        self.received.append(out)
+        kind = out[0]
+        if kind == 0x15:
+            return [bytes([0x20, 0, 0, 0x12, 0, 0, 0xC0])]
+        if kind == 0x16:
+            address = int.from_bytes(out[2:5], "big")
+            assert address == 0xA400F0 or not self.registers[0xFE] == 0x20, "only the init writes reach a Pro"
+            return [bytes([0x22, 0, 0, 0x16, 0])]
+        if kind == 0x17:
+            assert out[1] & 4 and out[2] == 0xA4, f"the Pro only has registers: {out.hex()}"
+            address, size = int.from_bytes(out[2:5], "big") & 0xFF, int.from_bytes(out[5:7], "big")
+            chunks = []
+            for at in range(address, address + size, 16):
+                n = min(16, address + size - at)
+                data = bytes(self.registers[at:at + n]).ljust(16, b"\0")
+                chunks.append(bytes([0x21, 0, 0, (n - 1) << 4]) + at.to_bytes(2, "big") + data)
+            return chunks
+        if kind == 0x12:
+            self.mode = out[2]
+        if kind == 0x11 and out[1] & 2:
+            return [bytes([0x22, 0, 0, 0x11, 0])]
+        assert kind in (0x11, 0x12), f"the Pro does not know report {kind:#x}"
+        return []
+
+    def data(self) -> bytes:
+        """One input report in the current mode."""
+        ext = struct.pack("<4H", *self.sticks) + self.buttons.to_bytes(2, "big") + b"\xc3"
+        if self.mode == 0x3D:
+            return bytes([0x3D]) + ext.ljust(21, b"\0")
+        return bytes([self.mode, 0, 0]) + b"\0" * 3
+
+
+class Link:
+    """A game talking to one controller through the patched firmware."""
+
+    def __init__(self, fw: Firmware, controller: Pro, handle: int = 0x0B) -> None:
+        self.fw, self.pro, self.handle = fw, controller, handle
+
+    def send(self, report: bytes) -> list[bytes]:
+        replies = self.pro.answer(self.fw.to_controller(self.handle, report))
+        return [self.fw.to_game(self.handle, r) for r in replies]
+
+    def write(self, address: int, data: bytes) -> list[bytes]:
+        head = bytes([0x16, 0x04]) + address.to_bytes(3, "big") + bytes([len(data)])
+        return self.send(head + data.ljust(16, b"\0"))
+
+    def read(self, address: int, size: int, registers: bool = True) -> tuple[int, int, bytes]:
+        """A memory read; returns (error, address of the first reply, data)."""
+        replies = self.send(bytes([0x17, 4 if registers else 0]) + address.to_bytes(3, "big") + size.to_bytes(2, "big"))
+        data, first = b"", struct.unpack_from(">H", replies[0], 4)[0]
+        for i, r in enumerate(replies):
+            assert r[0] == 0x21 and struct.unpack_from(">H", r, 4)[0] == (first + 16 * i) & 0xFFFF, r.hex()
+            data += r[6:6 + (r[3] >> 4) + 1]
+        return replies[0][3] & 0x0F, first, data
+
+    def report(self) -> bytes:
+        return self.fw.to_game(self.handle, self.pro.data())
+
+    def connect(self, key: bytes | None = None) -> bytes:
+        """The start-up of a game's Wii Remote library; returns the identification it read."""
+        self.send(bytes([0x11, 0x10]))
+        self.send(bytes([0x15, 0x00]))
+        if key is None:
+            self.write(0xA400F0, b"\x55")
+            self.write(0xA400FB, b"\x00")
+        else:  # the older way: encryption on, then the 16 byte key in three writes
+            self.write(0xA400F0, b"\xaa")
+            for at in (0, 6, 12):
+                self.write(0xA40040 + at, key[at:at + 6])
+        err, address, data = self.read(0xA400FA, 6)
+        assert (err, address) == (0, 0x00FA)
+        return data
+
+
+@unittest.skipUnless(Uc and FW.is_file(), "needs unicorn and the r590 fw.img")
+class ProController(unittest.TestCase):
+    def setUp(self) -> None:
+        self.fw = Firmware(patched_firmware())
+
+    def link(self, **kwargs: object) -> Link:
+        return Link(self.fw, Pro(), **kwargs)
+
+    def test_the_game_sees_a_classic_controller(self) -> None:
+        link = self.link()
+        self.assertEqual(link.connect(), CLASSIC_ID)
+
+    def test_calibration_is_that_of_a_classic_controller(self) -> None:
+        link = self.link()
+        link.connect()
+        err, address, data = link.read(0xA40020, 16)
+        self.assertEqual((err, address, data), (0, 0x0020, CALIBRATION))
+        self.assertEqual(sum(data[:14]) + 0x55 & 0xFF, data[14])
+        self.assertEqual(link.read(0xA40020, 32)[2], CALIBRATION * 2)
+
+    def test_report_mode_with_accelerometer_and_infrared(self) -> None:
+        link = self.link()
+        link.connect()
+        link.send(bytes([0x12, 0x04, 0x37]))
+        self.assertEqual(link.pro.mode, 0x3D, "the Pro must be asked for all its bytes")
+        idle = link.report()
+        # mode, no buttons, flat accelerometer, no infrared dot, centred classic controller, nothing pressed
+        self.assertEqual(idle.hex(), "370000" "80809a" + "ff" * 10 + "a0201000ffff")
+
+    def test_sticks_and_buttons(self) -> None:
+        link = self.link()
+        link.connect()
+        link.send(bytes([0x12, 0x04, 0x32]))
+        link.report()  # first report: the resting position of the sticks
+        link.pro.sticks = [0x800 + 1100, 0x800 - 1100, 0x800 - 1100, 0x800 + 1100]
+        link.pro.buttons = 0xFFFF & ~0x0010 & ~0x2000 & ~0x0004  # A, L and ZR (bytes 8 and 9, active low)
+        r = link.report()
+        self.assertEqual((r[0], len(r)), (0x32, 11))
+        lx, ly = r[3] & 0x3F, r[4] & 0x3F
+        rx = (r[3] >> 6) << 3 | (r[4] >> 6) << 1 | r[5] >> 7
+        ry = r[5] & 0x1F
+        lt, rt = (r[5] >> 2) & 0x18 | r[6] >> 5, r[6] & 0x1F
+        self.assertEqual((lx, ly, rx, ry), (57, 6, 3, 28))  # calibrated range is 7..56 and 4..28
+        self.assertEqual((lt, rt), (31, 0))
+        self.assertEqual(r[7:9], bytes([0xDF, 0xEB]))  # the same bits as the Classic Controller: L, then A and ZR
+
+    def test_every_report_mode_keeps_its_length(self) -> None:
+        link = self.link()
+        link.connect()
+        lengths = {0x30: 3, 0x31: 6, 0x32: 11, 0x33: 18, 0x34: 22, 0x35: 22, 0x36: 22, 0x37: 22, 0x3D: 22}
+        for mode, length in lengths.items():
+            with self.subTest(mode=hex(mode)):
+                link.send(bytes([0x12, 0x04, mode]))
+                r = link.report()
+                self.assertEqual((r[0], len(r)), (mode, length))
+
+    def test_data_formats_2_and_3(self) -> None:
+        link = self.link()
+        link.connect()
+        link.send(bytes([0x12, 0x04, 0x35]))
+        link.write(0xA400FE, b"\x03")
+        self.assertEqual(link.read(0xA400FE, 2)[2], b"\x03\x01")
+        self.assertEqual(link.report()[6:14], bytes([128, 128, 128, 128, 0, 0, 0xFF, 0xFF]))
+        link.write(0xA400FE, b"\x02")
+        self.assertEqual(link.report()[6:15], bytes([128, 128, 128, 128, 0, 0, 0, 0xFF, 0xFF]))
+
+    def test_encrypted_link(self) -> None:
+        key = bytes(range(0x10, 0x20))
+        link = self.link()
+        data = link.connect(key)
+        self.fw.set_key(0x55, key)  # the same tables under another handle, to read what the game reads
+        self.assertEqual(self.fw.crypt(DECRYPT, 0x55, data, 0xFA), CLASSIC_ID)
+        self.assertNotIn(b"\xaa", [w[6:7] for w in link.pro.received if w[0] == 0x16][1:])
+        link.send(bytes([0x12, 0x04, 0x34]))
+        r = link.report()
+        self.assertEqual(self.fw.crypt(DECRYPT, 0x55, r[3:], 0)[:6], bytes.fromhex("a0201000ffff"))
+        err, _, calibration = link.read(0xA40020, 16)
+        self.assertEqual(self.fw.crypt(DECRYPT, 0x55, calibration, 0x20), CALIBRATION)
+
+    def test_a_pro_that_encrypts_before_it_is_recognised(self) -> None:
+        key = bytes(range(0x20, 0x30))
+        self.fw.set_key(0x55, key)
+
+        class Encrypting(Pro):
+            def answer(pro, out: bytes) -> list[bytes]:
+                replies = super().answer(out)
+                for i, r in enumerate(replies):
+                    if r[0] == 0x21 and r[4:6] == b"\x00\xfa":
+                        replies[i] = r[:6] + self.fw.crypt(ENCRYPT, 0x55, r[6:12], 0xFA) + r[12:]
+                return replies
+
+            def data(pro) -> bytes:
+                plain = super().data()
+                return plain[:1] + self.fw.crypt(ENCRYPT, 0x55, plain[1:], 0)
+
+        link = Link(self.fw, Encrypting())
+        self.assertEqual(self.fw.crypt(DECRYPT, 0x55, link.connect(key), 0xFA), CLASSIC_ID)
+        link.send(bytes([0x12, 0x04, 0x32]))
+        self.assertEqual(self.fw.crypt(DECRYPT, 0x55, link.report()[3:], 0), bytes.fromhex("a0201000ffff0000"))
+
+    def test_a_pro_that_refuses_the_calibration_read_is_answered_for_it(self) -> None:
+        """The game reads the Wii Remote calibration before it asks what the extension is."""
+
+        class NoEeprom(Pro):
+            def answer(pro, out: bytes) -> list[bytes]:
+                if out[0] == 0x17 and not out[1] & 4:
+                    return [bytes([0x21, 0, 0, 0xF8]) + out[3:5] + bytes(16)]
+                return super().answer(out)
+
+        link = Link(self.fw, NoEeprom())
+        err, address, data = link.read(0x16, 10, registers=False)
+        self.assertEqual((err, address, data), (0, 0x16, bytes.fromhex("808080009a9a9a00" "00a3")))
+        self.assertEqual(link.connect(), CLASSIC_ID)
+        link = Link(self.fw, NoEeprom(), handle=0x0C)
+        self.assertEqual(link.read(0x00, 0x2A, registers=False)[0], 8, "too long for one reply: left as it came")
+        self.assertEqual(link.read(0x00, 0x2A, registers=False)[0], 0, "the retry is answered")
+        self.assertEqual(link.connect(), CLASSIC_ID)
+
+    def test_what_the_pro_lacks_is_answered_for_it(self) -> None:
+        link = self.link()
+        link.connect()
+        for report, ack in ((bytes([0x13, 0x06]), 0x13), (bytes([0x1A, 0x06]), 0x1A), (bytes([0x19, 0x06]), 0x19),
+                            (bytes([0x14, 0x06]), 0x14), (bytes([0x11, 0x12]), 0x11)):
+            with self.subTest(report=report.hex()):
+                self.assertEqual(link.send(report), [bytes([0x22, 0, 0, ack, 0])])
+        self.assertEqual(link.write(0xB00030, b"\x08"), [bytes([0x22, 0, 0, 0x16, 0])])
+        status = link.send(bytes([0x15, 0x00]))[0]
+        self.assertEqual(status[3], 0x10 | 0x02 | 0x04 | 0x08)  # LED 1, extension, speaker, camera
+        self.assertEqual(link.read(0xA600FA, 6)[:2], (7, 0x00FA))  # no motion plus
+        self.assertEqual(link.read(0x0FCA, 0x2F0, registers=False)[0], 8)  # no Mii memory
+        err, address, eeprom = link.read(0x16, 20, registers=False)
+        self.assertEqual((err, address), (0, 0x16))
+        for copy in (eeprom[:10], eeprom[10:]):
+            self.assertEqual((sum(copy[:9]) + 0x55) & 0xFF, copy[9])
+        self.assertTrue(all(w[1] & 4 for w in link.pro.received if w[0] in (0x16, 0x17)))
+
+    def test_rumble_stays(self) -> None:
+        link = self.link()
+        link.connect()
+        link.send(bytes([0x13, 0x05]))
+        self.assertEqual(link.pro.received[-1], bytes([0x11, 0x11]))
+
+    def test_the_game_gets_the_flushed_bytes(self) -> None:
+        link = self.link()
+        link.connect()
+        link.send(bytes([0x12, 0x04, 0x37]))
+        self.fw.flushed.clear()
+        link.report()
+        self.assertIn((BUFFER, 31), self.fw.flushed)
+
+    def test_a_classic_controller_on_a_wii_remote_is_left_alone(self) -> None:
+        link = Link(self.fw, Pro(CLASSIC_ID))
+        self.assertEqual(link.connect(), CLASSIC_ID)
+        for out in (bytes([0x12, 0x04, 0x37]), bytes([0x13, 0x06]), bytes.fromhex("170400a400200010")):
+            self.assertEqual(self.fw.to_controller(0x0B, out), out)
+        for report in (bytes([0x37]) + bytes(range(21)), bytes([0x20, 0, 0, 0x12, 0, 0, 0x50]), bytes([0x22, 0, 0, 0x16, 3])):
+            self.assertEqual(self.fw.to_game(0x0B, report), report)
+
+    def test_nothing_changes_while_the_gamepad_is_emulated(self) -> None:
+        out = bytes([0x12, 0x04, 0x37])
+        link = self.link()
+        link.connect()
+        self.assertEqual(self.fw.to_controller(0x0B, out, emulating=1), out)
+
+    def test_an_old_report_in_a_read_buffer_is_not_taken_for_a_new_one(self) -> None:
+        link = self.link()
+        link.connect()
+        link.send(bytes([0x12, 0x04, 0x37]))
+        stale = bytes([0x12, 0x04, 0x31])
+        self.assertEqual(self.fw.to_controller(0x0B, stale, endpoint=0x82), stale)
+        self.assertEqual(link.report()[0], 0x37)
+
+    def test_a_reused_connection_handle_starts_clean(self) -> None:
+        link = self.link()
+        link.connect()
+        self.fw.event(bytes([0x05, 0x04, 0x00, 0x0B, 0x00, 0x13]))  # disconnection complete
+        report = bytes([0x20, 0, 0, 0x00, 0, 0, 0x50])
+        self.assertEqual(self.fw.to_game(0x0B, report), report)
+        link = self.link()
+        link.connect()
+        self.fw.event(bytes([0x03, 0x0B, 0x00, 0x0B, 0x00]) + bytes(8))  # connection complete
+        self.assertEqual(self.fw.to_game(0x0B, report), report)
+
+    def test_two_pros_and_a_wii_remote_at_once(self) -> None:
+        a, b, c = self.link(handle=0x0B), self.link(handle=0x0C), Link(self.fw, Pro(CLASSIC_ID), handle=0x0D)
+        for link in (a, b, c):
+            link.connect()
+        a.send(bytes([0x12, 0x04, 0x37]))
+        b.send(bytes([0x12, 0x04, 0x32]))
+        self.assertEqual((a.report()[0], b.report()[0]), (0x37, 0x32))
+        report = bytes([0x37]) + bytes(range(21))
+        self.assertEqual(self.fw.to_game(0x0D, report), report)
+
+
+if __name__ == "__main__":
+    unittest.main()

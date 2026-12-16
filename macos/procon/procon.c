@@ -26,7 +26,7 @@ extern void fw_encrypt(u32 handle, u8 *data, u32 len, u32 offset);
 extern void fw_decrypt(u32 handle, u8 *data, u32 len, u32 offset);
 extern void fw_sync_after_write(const void *ptr, u32 len);
 
-#define SLOTS 4
+#define SLOTS 6 /* four controllers, a balance board and one to spare */
 #define MAGIC 0x50524f31u /* "PRO1" */
 
 struct slot {
@@ -73,7 +73,20 @@ static struct slot *find(u32 handle)
     for (i = 0; i < SLOTS; i++)
         if (!g.slots[i].used)
             return reset(&g.slots[i], handle);
-    return reset(&g.slots[g.next++ & (SLOTS - 1)], handle);
+    if (++g.next >= SLOTS)
+        g.next = 0;
+    return reset(&g.slots[g.next], handle);
+}
+
+/* The handle belongs to someone else from now on: give its slot back, so slots of gone controllers never pile up. */
+static void release(u32 handle)
+{
+    u32 i;
+    if (g.magic != MAGIC)
+        return;
+    for (i = 0; i < SLOTS; i++)
+        if (g.slots[i].handle == handle)
+            g.slots[i].used = 0;
 }
 
 static void push_ack(struct slot *s, u32 id)
@@ -393,7 +406,7 @@ void procon_in(u8 *xfer)
 
     /* HCI Connection Complete or Disconnection Complete: forget what that handle was */
     if (((buf[0] == 0x03 && buf[1] == 0x0b) || (buf[0] == 0x05 && buf[1] == 0x04)) && buf[2] == 0) {
-        reset(find(buf[3]), buf[3]);
+        release(buf[3]);
         return;
     }
     if (buf[8] != 0xa1 || buf[9] < 0x20 || buf[9] > 0x3f)

@@ -412,6 +412,24 @@ class ProController(unittest.TestCase):
         self.fw.event(bytes([0x03, 0x0B, 0x00, 0x0B, 0x00]) + bytes(8))  # connection complete
         self.assertEqual(self.fw.to_game(0x0B, report), report)
 
+    def test_reconnections_do_not_push_out_a_connected_pro(self) -> None:
+        link = self.link(handle=0x0B)
+        link.connect()
+        link.send(bytes([0x12, 0x04, 0x37]))
+        for handle in range(0x20, 0x30):  # other controllers come and go, each time under a new handle
+            self.fw.event(bytes([0x03, 0x0B, 0x00, handle, 0x00]) + bytes(8))
+            Link(self.fw, Pro(CLASSIC_ID), handle=handle).connect()
+            self.fw.event(bytes([0x05, 0x04, 0x00, handle, 0x00, 0x13]))
+        self.assertEqual(link.report()[0], 0x37)
+
+    def test_four_remotes_a_board_and_a_pro_all_keep_their_place(self) -> None:
+        link = self.link(handle=0x0B)
+        link.connect()
+        link.send(bytes([0x12, 0x04, 0x37]))
+        for handle in range(0x0C, 0x11):
+            Link(self.fw, Pro(CLASSIC_ID), handle=handle).connect()
+        self.assertEqual(link.report()[0], 0x37)
+
     def test_two_pros_and_a_wii_remote_at_once(self) -> None:
         a, b, c = self.link(handle=0x0B), self.link(handle=0x0C), Link(self.fw, Pro(CLASSIC_ID), handle=0x0D)
         for link in (a, b, c):

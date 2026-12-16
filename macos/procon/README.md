@@ -70,5 +70,7 @@ decrypted with a separate implementation of the game's side (Dolphin's key table
 - Whether the game's Bluetooth library accepts the Pro Controller's connection at all.
 - How a real Pro answers the writes and reads a game makes before it has identified it.
 - Stick ranges: full deflection is taken as about 1100 steps from the centre of the 12 bit axis, as in the Linux driver.
+- A game that asks for a reporting mode before it has identified the extension, and never asks again, would get untranslated
+  data. A library picks the Classic Controller format from the identification, so this is not expected.
 
 If a game hangs or the controller never connects, restore the package and reinstall it.

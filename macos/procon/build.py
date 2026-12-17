@@ -33,6 +33,9 @@ CFLAGS = [
 ]
 
 OH1_BSS = 0x138BB040  # start of the module's zero-filled memory, grown to hold the state of the translator
+# file name suffix and description per MODE of procon.c, in its order
+MODES = (("", "a Classic Controller"), ("-remote", "a Wii Remote held sideways"),
+         ("-nunchuk", "a Wii Remote and a Nunchuk"))
 HOOK_IN = 0x138B1736  # in the USB completion: "ldr r2,[r5,#8]; ldrb r3,[r2,#8]; cmp r3,#0xa1; beq"
 HOOK_OUT = 0x138B57D6  # in the bulk transfer of the game: "bl output_activity"
 STUBS = (0x138B6598, 0x138B6A84)  # printf and snprintf of the module
@@ -76,8 +79,8 @@ def thumb_bl(at: int, target: int) -> bytes:
     return struct.pack(">HH", 0xF000 | (delta >> 12) & 0x7FF, 0xF800 | (delta >> 1) & 0x7FF)
 
 
-def compile_translator(work: Path) -> tuple[list[tuple[int, bytes]], dict[str, int], int]:
-    """Compiles and links the translator.
+def compile_translator(work: Path, mode: int = 0) -> tuple[list[tuple[int, bytes]], dict[str, int], int]:
+    """Compiles and links the translator for one mode (see MODE in procon.c).
 
     Returns:
         The (vaddr, bytes) of each code section, the address of each function and the end of its zero-filled state.
@@ -85,7 +88,7 @@ def compile_translator(work: Path) -> tuple[list[tuple[int, bytes]], dict[str, i
     objects = []
     for source in ("procon.c", "fw.s"):
         obj = work / (source + ".o")
-        subprocess.run(["arm-none-eabi-gcc", *CFLAGS, "-c", str(HERE / source), "-o", str(obj)], check=True)
+        subprocess.run(["arm-none-eabi-gcc", *CFLAGS, f"-DMODE={mode}", "-c", str(HERE / source), "-o", str(obj)], check=True)
         objects.append(str(obj))
     linked = work / "procon.elf"
     subprocess.run(["arm-none-eabi-ld", "-EB", "-T", str(HERE / "procon.ld"), *objects, "-o", str(linked)], check=True)
@@ -140,19 +143,21 @@ def main(argv: list[str]) -> int:
     if hashlib.md5(fw).hexdigest() != BASE_MD5:
         logger.error("%s is not the r590 fw.img this patch is made for", args.fw)
         return 1
-    with tempfile.TemporaryDirectory() as tmp:
-        sections, symbols, bss_end = compile_translator(Path(tmp))
-    doc = {
-        "what": "Wii U Pro Controller as a Classic Controller (macos/procon)",
-        "size": len(fw),
-        "edits": [
-            {"offset": at, "old_sha1": hashlib.sha1(fw[at:at + len(new)]).hexdigest(), "new": new.hex()}
-            for at, new in patches(fw, sections, symbols, bss_end)
-        ],
-    }
-    args.out.parent.mkdir(parents=True, exist_ok=True)
-    args.out.write_text(json.dumps(doc, indent=1) + "\n")
-    logger.info("%s: %d edits, %d new bytes", args.out, len(doc["edits"]), sum(len(e["new"]) // 2 for e in doc["edits"]))
+    for mode, (suffix, what) in enumerate(MODES):
+        with tempfile.TemporaryDirectory() as tmp:
+            sections, symbols, bss_end = compile_translator(Path(tmp), mode)
+        doc = {
+            "what": f"Wii U Pro Controller as {what} (macos/procon)",
+            "size": len(fw),
+            "edits": [
+                {"offset": at, "old_sha1": hashlib.sha1(fw[at:at + len(new)]).hexdigest(), "new": new.hex()}
+                for at, new in patches(fw, sections, symbols, bss_end)
+            ],
+        }
+        out = args.out.with_name(args.out.stem + suffix + args.out.suffix)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(json.dumps(doc, indent=1) + "\n")
+        logger.info("%s: %d edits, %d new bytes", out, len(doc["edits"]), sum(len(e["new"]) // 2 for e in doc["edits"]))
     return 0
 
 

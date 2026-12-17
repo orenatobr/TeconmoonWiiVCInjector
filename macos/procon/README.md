@@ -18,20 +18,27 @@ has no gyroscope), and a disc the table does not know gets the Classic Controlle
 | --- | --- | --- |
 | D-pad | D-pad (turned for the sideways hold) | D-pad |
 | left stick | D-pad | Nunchuk stick |
-| right stick | tilt | pointer |
+| right stick | tilt and pointer | pointer and tilt |
 | B | 2 | A |
 | A | A | A |
 | Y | 1 | shake |
 | X | B | shake |
 | L | B | C |
 | ZL | shake | Z |
-| R, ZR | shake | B |
+| R | shake | held: remote upright (tilt to roll) |
+| ZR | shake | B |
 | +, -, HOME | +, -, HOME | +, -, HOME |
-| stick clicks | | left is 1, right is 2 |
+| stick clicks | right is A | left is 1, right is 2 |
 
-The pointer follows the right stick and returns to the middle when the stick is let go. Some games played sideways also aim
-with the pointer at times (Super Paper Mario, Metroid: Other M, Pokémon Battle Revolution): that part has no control in the
-sideways mode.
+**Motion**, as the games read it:
+
+- A shake is a triangle wave of 3 g, 16 reports long. New Super Mario Bros. Wii looks at the change between one frame and the
+  next (0.28 g on four frames, routine at `0x800B62A0` of its `main.dol`), so the value moves on every report.
+- The right stick leans the remote; the pull stays 1 g, so games can read an angle. Sideways, left and right is the steering
+  wheel turn (-90 to +90 degrees, the remote controlled door of New Super Mario Bros. Wii opens at +45).
+- Sideways, the pointer shows only while the right stick is pushed, because Metroid: Other M changes its view when the remote
+  is aimed at the screen; the right stick click presses A there. With the Nunchuk the pointer is always on the screen.
+- A Pro Controller has no gyroscope and no accelerometer: nothing here follows how it is held.
 
 ## Using it
 

@@ -337,12 +337,14 @@ __attribute__((noinline)) static void read_reply(u8 *r, struct slot *s)
         fw_encrypt(s->handle, r + 6, len, at & 0xff);
 }
 
+#if MODE != REMOTE
 /* Pro stick (12 bit) to a Classic Controller axis: center + delta * 3 / 2^shift, clamped. */
 static u32 axis(u32 raw, u32 center, u32 shift, int mid, int max)
 {
     int v = mid + ((((int)raw - (int)center) * 3) >> shift);
     return v < 0 ? 0 : v > max ? max : v;
 }
+#endif
 
 /* The four 12 bit axes of the Pro (LX, RX, LY, RY); the first report gives their resting position. */
 static void sticks(struct slot *s, const u8 *p, u32 *raw)
@@ -402,23 +404,59 @@ __attribute__((noinline)) static void classic_data(struct slot *s, const u8 *p, 
 static const u16 keys[16] = {0x0002, 0x0008, 0,      0x0400, 0x0800, 0x0200, 0x0100, 0,
                              0,      0,      0x0010, 0x8000, 0x1000, 0x0400, 0x0001, 0x0004};
 #else
-/* Upright: B and A are A, ZR and R the B trigger, X and Y shake; ZL and L are Z and C of the Nunchuk. */
+/* Upright: B and A are A, ZR the B trigger, X and Y shake; ZL and L are Z and C of the Nunchuk; R holds the remote upright. */
 #define SHAKE 0x0028
 static const u16 keys[16] = {0x0008, 0x0001, 0x0400, 0,      0x0800, 0,      0x0800, 0,
-                             0,      0x0400, 0x0010, 0x8000, 0x1000, 0,      0x0004, 0x0002};
+                             0,      0,      0x0010, 0x8000, 0x1000, 0,      0x0004, 0x0002};
 #endif
+
+/* How far a stick axis leans the Wii Remote: 26 counts of the accelerometer (1 g) is all the way. */
+static int lean(u32 raw, u32 center)
+{
+    int t = ((int)raw - (int)center) * 3 / 128;
+    return t < -26 ? -26 : t > 26 ? 26 : t;
+}
+
+/*
+ * The accelerometer of the Wii Remote (3 bytes) as the right stick tilts it. What gravity does not lean sideways stays on the
+ * third axis, so the pull is always 1 g and a game can read an angle from it.
+ */
+__attribute__((noinline)) static void tilt(const struct slot *s, const u32 *raw, u32 upright, u8 *a)
+{
+    int tx = lean(raw[1], s->center[1]), ty = lean(raw[3], s->center[3]), up;
+
+    for (up = 26; up && up * up + tx * tx + ty * ty > 26 * 26; up--)
+        ;
+#if MODE == REMOTE
+    a[0] = 0x80 - ty; /* held sideways, the long axis (y) goes left to right */
+    a[1] = 0x80 + tx;
+    a[2] = 0x80 + up;
+    (void)upright;
+#else
+    a[0] = 0x80 - tx; /* pointed at the screen, buttons up; upright, the long axis holds gravity */
+    a[1] = upright ? 0x80 + up : 0x80 - ty;
+    a[2] = upright ? 0x80 + ty : 0x80 + up;
+#endif
+}
 
 /*
  * Pro extension bytes to the buttons and accelerometer (5 bytes, h) of a Wii Remote and, in Nunchuk mode, the 6 bytes of the
  * Nunchuk (c).
+ *
+ * A shake is a triangle wave of 3 g, 16 reports long. New Super Mario Bros. Wii compares the acceleration of each frame with
+ * that of the frame before and wants four changes of 0.28 g, so the value has to move from every report to the next.
  */
 __attribute__((noinline)) static void remote_data(struct slot *s, const u8 *p, u8 *h, u8 *c)
 {
-    u32 raw[4], i, k, w = 0, shake;
+    u32 raw[4], i, k, w = 0, shake = 0;
 
     sticks(s, p, raw);
     k = ~((u32)p[8] << 8 | p[9]) & 0xffff;
-    shake = k & SHAKE ? s->tick++ & 8 ? 0xe0 : 0x20 : 0; /* back and forth every 8 reports, far beyond 1 g */
+    if (k & SHAKE) {
+        i = s->tick++ & 15;
+        shake = 0x30 + 20 * (i < 8 ? i : 16 - i);
+    }
+    tilt(s, raw, k & 1 << 9, h + 2); /* R holds the remote upright, to roll by tilting */
 #if MODE == REMOTE
     if ((int)raw[2] - s->center[2] > PUSH) /* the left stick doubles as the D-pad */
         k |= 1 << 0;
@@ -428,16 +466,14 @@ __attribute__((noinline)) static void remote_data(struct slot *s, const u8 *p, u
         k |= 1 << 1;
     if ((int)raw[0] - s->center[0] > PUSH)
         k |= 1 << 15;
-    /* the right stick tilts: to the sides as when steering, forwards and back */
-    h[2] = axis(s->center[3], raw[3], 7, 0x80, 0xff);
-    h[3] = axis(raw[1], s->center[1], 7, 0x80, 0xff);
+    if (!(p[10] & 1)) /* clicking the stick that points presses what it points at */
+        w |= 0x0800;
     (void)c;
 #else
     if (!(p[10] & 2)) /* the stick clicks are 1 and 2 */
         w |= 0x0200;
     if (!(p[10] & 1))
         w |= 0x0100;
-    h[2] = h[3] = 0x80;
     c[0] = axis(raw[0], s->center[0], 5, 128, 255);
     c[1] = axis(raw[2], s->center[2], 5, 128, 255);
     c[2] = c[3] = shake ? shake : 0x80;
@@ -449,7 +485,6 @@ __attribute__((noinline)) static void remote_data(struct slot *s, const u8 *p, u
             w |= keys[i];
     h[0] = w;
     h[1] = w >> 8;
-    h[4] = 0x9a;
     if (shake)
         h[2] = h[3] = h[4] = shake;
 }
@@ -471,8 +506,13 @@ __attribute__((noinline)) static void dots(u8 *b, u32 n, const struct slot *s, c
 {
     u32 x, y, i, at;
 
-    x = 512 - 67 - reach(p + 2, s->center[1]); /* the resting position is known: a data report has been read */
-    y = 384 - reach(p + 6, s->center[3]);
+    x = reach(p + 2, s->center[1]); /* the resting position is known: a data report has been read */
+    y = reach(p + 6, s->center[3]);
+    /* sideways, a resting stick is a remote not aimed at the screen: Metroid: Other M changes its view when it is */
+    if (MODE == REMOTE && x + 40 < 80u && y + 40 < 80u)
+        return;
+    x = 512 - 67 - x;
+    y = 384 - y;
     for (i = 0; i < 2; i++, x += 134) {
         if (n == 12) {
             at = 3 * i;

@@ -25,7 +25,7 @@ SECTIONS
     .out   : { *(.text.translate_in .text.translate_in.*) } > printf_table
     .small : { *(.text.find .text.find.*) *(.text.procon_out_entry .text.procon_out_entry.*) *(.text.procon_out .text.procon_out.*) } > format_helpers
     .rest  : { *(.text.read_reply .text.read_reply.*) *(.text.zero .text.zero.*) } > debug_strings
-    .more  : { *(.text.dots .text.dots.*) *(.text.sticks .text.sticks.*) } > debug_strings3
+    .more  : { *(.text.dots .text.dots.*) *(.text.tilt .text.tilt.*) *(.text.sticks .text.sticks.*) } > debug_strings3
     .bss (NOLOAD) : { *(.bss*) } > state
     .stray : { *(.text*) *(.data*) } > printf_helpers
     /DISCARD/ : { *(.comment) *(.ARM.attributes) *(.ARM.exidx*) }

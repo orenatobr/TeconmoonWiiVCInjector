@@ -500,7 +500,8 @@ static int reach(const u8 *axis_bytes, u32 center)
 
 /*
  * The two lights of the sensor bar as the camera (1024 x 768) would see them with the pointer where the right stick is: n is
- * 12 (position and size of each) or 10 (positions only) bytes. Aiming right or up makes the camera's x or y smaller.
+ * 12 (position and size of each) or 10 (positions only) bytes. Aiming right makes the camera's x smaller, aiming up makes its
+ * y larger (KPAD puts the cursor at minus the middle of the two dots, its y growing downwards).
  */
 __attribute__((noinline)) static void dots(u8 *b, u32 n, const struct slot *s, const u8 *p)
 {
@@ -512,7 +513,7 @@ __attribute__((noinline)) static void dots(u8 *b, u32 n, const struct slot *s, c
     if (MODE == REMOTE && x + 40 < 80u && y + 40 < 80u)
         return;
     x = 512 - 67 - x;
-    y = 384 - y;
+    y = 384 + y;
     for (i = 0; i < 2; i++, x += 134) {
         if (n == 12) {
             at = 3 * i;

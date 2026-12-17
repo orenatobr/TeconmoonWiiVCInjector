@@ -606,7 +606,7 @@ class SidewaysRemote(unittest.TestCase):
         self.link.send(bytes([0x12, 0x00, 0x33]))
         self.assertEqual(self.link.report()[6:18], b"\xff" * 12, "a resting stick is a remote held sideways, not aimed")
         self.link.pro.sticks = [0x800, 0x800, 0x800, 0x800 + 500]
-        self.assertEqual(extended_dots(self.link.report()[6:18]), [(445, 259), (579, 259)])
+        self.assertEqual(extended_dots(self.link.report()[6:18]), [(445, 509), (579, 509)])
 
     def test_the_right_stick_click_is_a(self) -> None:
         self.link.pro.clicks = 0xC3 & ~1
@@ -631,9 +631,9 @@ class SidewaysRemote(unittest.TestCase):
                 self.assertEqual((r[0], len(r)), (mode, length))
 
 
-def kpad(reading: tuple[int, int, int]) -> tuple[float, float, float]:
+def kpad(reading: tuple[int, int, int], one_g: int = 26) -> tuple[float, float, float]:
     """A raw accelerometer reading as the SDK hands it to a game, in g: its x, y and z are the remote's -x, -z and y."""
-    x, y, z = ((v - 0x80) / 26 for v in reading)
+    x, y, z = ((v - 0x80) / one_g for v in reading)
     return -x, -z, y
 
 
@@ -668,6 +668,43 @@ def game_shakes(accel: list[tuple[int, int, int]], report_hz: int) -> int:
             if moving >= 4 and (dz <= dy or dz <= dx):
                 shakes, cool, moving = shakes + 1, 5, 0
     return shakes
+
+
+def cursor(dots: list[tuple[int, int]]) -> tuple[float, float]:
+    """Where the SDK puts the cursor for two dots of a level remote: right and down are positive (KPAD.c, calc_dpd_variable;
+    Super Mario Galaxy draws it at (0.5 + 0.5 * pos) of the screen)."""
+    x, y = (sum(axis) / 2 for axis in zip(*dots))
+    return -(x * 2 / 1024 - 1), -(y * 2 / 1024 - 0.75)
+
+
+def galaxy_spins(accel: list[tuple[int, int, int]], report_hz: int, one_g: int = 26) -> list[int]:
+    """The frames on which Super Mario Galaxy sees a swing, for these readings arriving at report_hz.
+
+    A port of WPadHVSwing::update (Petari): it keeps every reading, and sixty times a second compares the newest with the one
+    20 readings back (1 g apart latches a swing) and follows the y axis over the last 15.
+    """
+    history: list[tuple[float, float, float]] = []
+    latched = turning = False
+    below = latched_frames = still = held = 0
+    spins = []
+    for frame in range(1, len(accel) * 60 // report_hz + 1):
+        history += [kpad(v, one_g) for v in accel[len(history):frame * report_hz // 60]]
+        if len(history) > 20:
+            swing = sum((a - b) ** 2 for a, b in zip(history[-1], history[-21])) ** 0.5 >= 1.0
+            below = 0 if swing else below + 1
+            latched = below <= 6 if latched else swing
+            latched_frames = latched_frames + 1 if latched else 0
+        rise = peak = 0.0
+        for i in range(1, 15 if len(history) >= 15 else 1):
+            rise += history[-i][2] - history[-i - 1][2]  # its y is the SDK's z
+            peak = max(peak, rise)
+        moving = peak > 0.4
+        still = 0 if moving else still + 1
+        turning = still <= 8 if turning else moving
+        held = held + 1 if turning else 0
+        if latched_frames == 1 or (held >= 30 and (held - 30) % 15 == 0 and still < 15):
+            spins.append(frame)
+    return spins
 
 
 def basic_dots(ir: bytes) -> list[tuple[int, int]]:
@@ -741,6 +778,19 @@ class RemoteAndNunchuk(unittest.TestCase):
                 for start in (3, 18):  # the accelerometer of the remote, then of the Nunchuk
                     self.assertGreaterEqual(game_shakes([tuple(r[start:start + 3]) for r in reports], 100), 3)
 
+    def test_x_spins_in_super_mario_galaxy(self) -> None:
+        """With the remote or the Nunchuk (1 g is 51 counts there), at once and again while the button stays down."""
+        reports = [self.state(PRO["x"]) for _ in range(500)]
+        for start, one_g in ((3, 26), (18, 51)):
+            readings = [tuple(r[start:start + 3]) for r in reports]
+            for hz in (60, 100, 150, 200):
+                with self.subTest(start=start, hz=hz):
+                    spins = galaxy_spins(readings, hz, one_g)
+                    self.assertTrue(spins and spins[0] <= 30, spins[:3])
+                    self.assertGreaterEqual(len(spins), 2)
+        idle = [tuple(self.state()[3:6]) for _ in range(200)]
+        self.assertEqual(galaxy_spins(idle, 100), [])
+
     def test_the_right_stick_tilts_too_and_r_holds_the_remote_upright(self) -> None:
         self.assertEqual(self.state(sticks=(0, 1100, 0, 0))[3:6], bytes([0x67, 0x80, 0x87]))  # flat: roll on x
         self.assertEqual(self.state(sticks=(0, 0, 0, 1100))[3:6], bytes([0x80, 0x67, 0x87]))  # flat: pitch on y
@@ -757,9 +807,12 @@ class RemoteAndNunchuk(unittest.TestCase):
         right = basic_dots(self.state(sticks=(0, 1100, 0, 0))[6:16])
         self.assertEqual(right, [(170, 384), (304, 384)], "aiming right makes the camera's x smaller")
         up = basic_dots(self.state(sticks=(0, 0, 0, 1100))[6:16])
-        self.assertEqual(up, [(445, 109), (579, 109)])
+        self.assertEqual(up, [(445, 659), (579, 659)])
+        self.assertGreater(cursor(right)[0], 0.5)
+        self.assertLess(cursor(up)[1], -0.5, "the cursor goes up: its y grows downwards")
+        self.assertGreater(cursor(basic_dots(self.state(sticks=(0, -1100, 0, -1100))[6:16]))[1], 0.5)
         far = basic_dots(self.state(sticks=(0, -2000, 0, -2000))[6:16])
-        self.assertEqual(far, [(720, 659), (854, 659)], "clamped inside the picture")
+        self.assertEqual(far, [(720, 109), (854, 109)], "clamped inside the picture")
         self.link.send(bytes([0x12, 0x00, 0x33]))
         self.link.pro.sticks = [0x800] * 4
         r = self.link.report()

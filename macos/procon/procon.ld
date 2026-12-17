@@ -13,6 +13,7 @@ MEMORY
     printf_table   (rx) : ORIGIN = 0x138b94b8, LENGTH = 0xbc    /* format switch table */
     debug_strings  (rx) : ORIGIN = 0x138b79f4, LENGTH = 0x1cc   /* debug-only messages */
     debug_strings2 (rx) : ORIGIN = 0x138b9360, LENGTH = 0x148   /* debug-only messages */
+    /* before debug_strings3 lies a 6 byte table read by an index the code bounds to 0..5: nothing reads into the block */
     debug_strings3 (rx) : ORIGIN = 0x138b7494, LENGTH = 0x134   /* debug-only messages */
     state          (rw) : ORIGIN = 0x138bea00, LENGTH = 0x100   /* grown into the free space after the module's BSS */
 }

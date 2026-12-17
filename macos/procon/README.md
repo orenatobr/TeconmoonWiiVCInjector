@@ -4,8 +4,9 @@ The GameCube side already works with the Pro Controller because Nintendont has i
 own too, inside its `main.dol`, and does not know the Pro. This patch sits below the game, in the Bluetooth module (OH1) of
 the Wii VC IOS (`code/fw.img`), so one patch serves every game.
 
-**Status:** the Classic Controller mode works on a console (Mario Kart Wii). The sideways Wii Remote and the Nunchuk modes are
-checked in an ARM emulator, not yet on a console.
+**Status:** on a console, the Classic Controller mode works (Mario Kart Wii) and the sideways mode's buttons work (New Super
+Mario Bros. Wii). Shake, tilt and the pointer are checked against the games' own routines in an ARM emulator, not yet on a
+console; neither is the Nunchuk mode.
 
 ## Modes
 

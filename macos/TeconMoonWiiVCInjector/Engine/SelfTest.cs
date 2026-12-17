@@ -241,20 +241,23 @@ internal static class SelfTest
             File.Copy(Path.Combine(Tools.Root, "DOL", "nintendont_default_autobooter.dol"), Path.Combine(baseDir, "sys", "main.dol"), true);
             Directory.CreateDirectory(Path.Combine(baseDir, "files"));
             var iso = Path.Combine(tmp, "test.iso");
-            Tools.Run(wit, ["copy", baseDir, iso, "--links", "--iso"], null, default);
+            // the disc ID of New Super Mario Bros. Wii, so the automatic Pro Controller mode has something to find
+            Tools.Run(wit, ["copy", baseDir, iso, "--links", "--iso", "--id", "SMNP01"], null, default);
             var id = Metadata.ReadGameId(iso);
+            Check("synthetic ISO carries the id asked for", id.StartsWith("SMNP", StringComparison.Ordinal));
             Console.WriteLine("synthetic ISO id: " + id);
             o = new BuildOptions
             {
                 System = "wii", GamePath = iso, OutputDir = Path.Combine(tmp, "out"), Title1 = "Test Wii", Title2 = "Line 2", IconPath = icon, BannerPath = icon,
                 CommonKey = commonKey, TitleKey = titleKey, ForceCC = true,
             };
-            var proPatched = 0;
-            void CountPro(string l) { if (l.StartsWith("Wii U Pro Controller patched", StringComparison.Ordinal)) proPatched++; }
+            var proLines = new List<string>();
+            void CountPro(string l) { if (l.StartsWith("Wii U Pro Controller", StringComparison.Ordinal)) proLines.Add(l); }
             BuildEngine.Log += CountPro;
             VerifyPackage("wii build (ForceCC)", RunTracked(o, prog), "00050002" + Convert.ToHexString(Encoding.Latin1.GetBytes(id)), Path.Combine(tmp, "out"));
             BuildEngine.Log -= CountPro;
-            Check("wii build (ForceCC): fw.img got the Pro Controller patch after nfs2iso2nfs", proPatched == 1);
+            Check("wii build (ForceCC): fw.img got the sideways Wii Remote patch after nfs2iso2nfs, picked by the disc id",
+                proLines is [var fromIso] && fromIso.EndsWith("(acts as a Wii Remote held sideways)", StringComparison.Ordinal));
 
             // WBFS input: same disc as a .wbfs, goes through the extra `wit copy --iso` step
             var wbfsDir = Path.Combine(tmp, "wbfs"); Directory.CreateDirectory(wbfsDir);
@@ -266,7 +269,12 @@ internal static class SelfTest
                 System = "wii", GamePath = wbfs, OutputDir = Path.Combine(tmp, "out-wbfs"), Title1 = "Test WBFS", IconPath = icon, BannerPath = icon,
                 CommonKey = commonKey, TitleKey = titleKey,
             };
+            proLines.Clear();
+            BuildEngine.Log += CountPro;
             VerifyPackage("wbfs build", RunTracked(o, prog), "00050002" + Convert.ToHexString(Encoding.Latin1.GetBytes(id)), Path.Combine(tmp, "out-wbfs"));
+            BuildEngine.Log -= CountPro;
+            Check("wbfs build: the disc id is read from a .wbfs too",
+                proLines is [var fromWbfs] && fromWbfs.EndsWith("(acts as a Wii Remote held sideways)", StringComparison.Ordinal));
 
             // GameCube: a 1 MiB file whose header carries GALE01 (the booter, not the disc, is executed on a console)
             var gcm = Path.Combine(tmp, "game.gcm");

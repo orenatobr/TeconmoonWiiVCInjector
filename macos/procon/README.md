@@ -70,7 +70,7 @@ a read of the extension ID, so the Pro is known before those reads, and the game
 | `0x138B57D6` | every output report of the game goes through `procon_out` |
 | `0x138B6598`, `0x138B6A84` | debug `printf` and `snprintf` return at once |
 | `0x138B654C..`, `0x138B6AD0..`, `0x138B7494..`, `0x138B79F4..`, `0x138B9360..`, `0x138B94B8..` | the code, over the formatting engine, its jump table and debug messages those two no longer read |
-| `0x138BEA00` | 224 bytes of state, after the module's BSS |
+| `0x138BEA00` | 248 bytes of state, after the module's BSS |
 
 The file keeps its size, so in a finished package only the content that holds `fw.img` and `title.tmd` change. In `title.tmd`
 the hash of that content changes, and with it the two SHA-256 over the records when the package has them (installers such as

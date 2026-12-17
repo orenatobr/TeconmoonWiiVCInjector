@@ -583,6 +583,16 @@ class SidewaysRemote(unittest.TestCase):
         for r in (status, ack):
             self.assertEqual(r[1] | r[2] << 8, WII["two"])
 
+    def test_the_right_stick_also_aims_once_the_game_switches_the_camera_on(self) -> None:
+        self.link.send(bytes([0x12, 0x00, 0x33]))
+        self.assertEqual(self.link.report()[6:18], b"\xff" * 12)
+        for command in (0x13, 0x1A):
+            self.link.send(bytes([command, 0x06]))
+        self.link.pro.sticks = [0x800, 0x800 + 1100, 0x800, 0x800]
+        r = self.link.report()
+        self.assertEqual(extended_dots(r[6:18]), [(170, 384), (304, 384)])
+        self.assertEqual(r[3:6], bytes([0x80, 0x99, 0x9A]), "the stick keeps tilting")
+
     def test_every_report_mode_keeps_its_length(self) -> None:
         for mode, length in {0x30: 3, 0x31: 6, 0x32: 11, 0x33: 18, 0x34: 22, 0x35: 22, 0x36: 22, 0x37: 22, 0x3D: 22}.items():
             with self.subTest(mode=hex(mode)):

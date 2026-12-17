@@ -455,7 +455,7 @@ __attribute__((noinline)) static void remote_data(struct slot *s, const u8 *p, u
 }
 #endif
 
-#if MODE == NUNCHUK
+#if MODE != CLASSIC
 /* How far the pointer is from the middle, in camera pixels, from an axis of the right stick (2 bytes of the Pro). */
 static int reach(const u8 *axis_bytes, u32 center)
 {
@@ -526,7 +526,7 @@ __attribute__((noinline)) static u32 data_report(u8 *r, struct slot *s)
         ir = mode == 0x33 ? 12 : mode == 0x36 || mode == 0x37 ? 10 : 0;
         for (i = 0; i < ir; i++)
             r[at + i] = 0xff; /* no dot in sight */
-#if MODE == NUNCHUK
+#if MODE != CLASSIC
         if (ir && s->ir)
             dots(r + at, ir, s, p);
 #endif

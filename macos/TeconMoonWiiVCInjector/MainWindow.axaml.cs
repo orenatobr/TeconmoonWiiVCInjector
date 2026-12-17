@@ -144,6 +144,7 @@ public partial class MainWindow : Window
         VerWiiMote.IsChecked == true || ForceCC.IsChecked == true || ForceNoCC.IsChecked == true;
 
     static void Off(CheckBox c) { c.IsChecked = false; c.IsEnabled = false; }
+    static void Off(ComboBox c) { c.SelectedIndex = (int)ProControllerMode.Off; c.IsEnabled = false; } // the Pro Controller list
 
     async Task<string?> PickFile(string title, string filter, string? suggested = null) =>
         (await PickFiles(title, filter, false, suggested)).FirstOrDefault();
@@ -189,7 +190,7 @@ public partial class MainWindow : Window
         WiiVMC.IsEnabled = true;
         Wiimmfi.IsEnabled = true;
         ProController.IsEnabled = true;
-        ProController.IsChecked = true;
+        ProController.SelectedIndex = (int)ProControllerMode.Auto;
         RepoDownload.IsEnabled = true;
         GameSourceButton.IsEnabled = true;
         GameSourceButton.Content = ButtonText("Browse...");
@@ -913,7 +914,7 @@ public partial class MainWindow : Window
             DrcUse = DRCUSE,
             NfsPatch = nfspatchflag.Trim(),
             LrPatch = LRPatch.IsChecked == true,
-            ProController = ProController.IsChecked == true,
+            ProController = ProController.IsEnabled ? (ProControllerMode)ProController.SelectedIndex : ProControllerMode.Off,
             Passthrough = DisablePassthrough.IsChecked != true,
             Wiimmfi = Wiimmfi.IsChecked == true,
             ForceCC = ForceCC.IsChecked == true,

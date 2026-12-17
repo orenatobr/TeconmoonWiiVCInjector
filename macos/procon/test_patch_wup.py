@@ -21,18 +21,29 @@ FW = bytes(range(256)) * 4  # stands in for fw.img
 FW_AT = 0x40  # where it sits inside its content
 
 
+TMD_AT = 0x500  # where code/rvlt.tmd sits, after fw.img in the same content
+
+
 def fst() -> bytes:
-    """A file system table with one file, code/fw.img, in content index 1."""
-    names = b"\0code\0fw.img\0"
+    """A file system table with code/fw.img and code/rvlt.tmd, in content index 1."""
+    names = b"\0code\0fw.img\0rvlt.tmd\0"
 
     def entry(is_dir: int, name_at: int, offset: int, length: int, content: int) -> bytes:
         return struct.pack(">IIIHH", is_dir << 24 | name_at, offset, length, 0, content)
 
     head = b"FST\0" + struct.pack(">II", 0x20, 0) + bytes(0x14)
-    root = entry(1, 0, 0, 3, 0)
-    code = entry(1, names.index(b"code"), 0, 3, 0)
+    root = entry(1, 0, 0, 4, 0)
+    code = entry(1, names.index(b"code"), 0, 4, 0)
     file = entry(0, names.index(b"fw.img"), FW_AT // 0x20, len(FW), 1)
-    return (head + root + code + file + names).ljust(0x800, b"\0")
+    disc = entry(0, names.index(b"rvlt.tmd"), TMD_AT // 0x20, 0x200, 1)
+    return (head + root + code + file + disc + names).ljust(0x800, b"\0")
+
+
+def game_content(disc_id: str) -> bytes:
+    """The content with fw.img and the disc's TMD, whose title ID ends in the four characters of the game."""
+    content = bytearray((bytes(FW_AT) + FW).ljust(0x800, b"\x5a"))
+    content[TMD_AT + 0x190:TMD_AT + 0x194] = disc_id.encode()
+    return bytes(content)
 
 
 @unittest.skipUnless(patch_wup, "needs pycryptodome")
@@ -43,7 +54,7 @@ class PatchWup(unittest.TestCase):
         self.root = Path(tmp.name)
         self.wup, self.backup = self.root / "[WUP][WII] Game", self.root / "backup"
         self.wup.mkdir()
-        contents = {0: fst(), 9: (bytes(FW_AT) + FW).ljust(0x800, b"\x5a")}
+        contents = {0: fst(), 9: game_content("SMNP")}
         tmd = bytearray(0xB04 + 0x30 * len(contents))
         struct.pack_into(">I", tmd, 0, 0x00010004)
         struct.pack_into(">H", tmd, 0x1DE, len(contents))
@@ -94,6 +105,56 @@ class PatchWup(unittest.TestCase):
         self.run_tool("--backup", str(self.backup))
         now = (self.wup / "title.tmd").read_bytes()
         self.assertEqual(now[0x1E4:0x204] + now[0x208:0x228], bytes(0x40))
+
+    def modes(self, table: str) -> None:
+        """Stands in the three patches (each writes its own byte at 100) and a controller table."""
+        files = {}
+        for letter, byte in (("c", "c1"), ("r", "d2"), ("n", "e3")):
+            files[letter] = self.root / f"{letter}.json"
+            files[letter].write_text(json.dumps({"size": len(FW), "edits": [
+                {"offset": 100, "old_sha1": hashlib.sha1(FW[100:101]).hexdigest(), "new": byte}]}))
+        (self.root / "table.txt").write_text("# comment\n" + table)
+        self.addCleanup(setattr, patch_wup, "PATCHES", patch_wup.PATCHES)
+        self.addCleanup(setattr, patch_wup, "TABLE", patch_wup.TABLE)
+        patch_wup.PATCHES, patch_wup.TABLE = files, self.root / "table.txt"
+
+    def patched_byte(self) -> int:
+        return self.crypt(9, (self.wup / "00000009.app").read_bytes(), decrypt=True)[FW_AT + 100]
+
+    def auto(self, *extra: str) -> int:
+        return patch_wup.main(["patch_wup.py", str(self.wup), "--backup", str(self.backup), *extra])
+
+    def test_the_disc_id_picks_the_mode(self) -> None:
+        for table, byte in (("SMNP r\n", 0xD2), ("SMNP n\n", 0xE3), ("SMNP c\n", 0xC1), ("RMCP r\n", 0xC1)):
+            with self.subTest(table=table):
+                self.modes(table)
+                self.assertEqual(self.auto(), 0)
+                self.assertEqual(self.patched_byte(), byte)
+
+    def test_another_mode_is_built_from_the_originals(self) -> None:
+        self.modes("SMNP r\n")
+        self.auto()
+        self.assertEqual(self.auto("--mode", "nunchuk"), 0)
+        self.assertEqual(self.patched_byte(), 0xE3)
+        self.assertEqual((self.backup / self.wup.name / "00000009.app").read_bytes(), self.original["00000009.app"])
+        self.run_tool("--restore", str(self.backup))
+        self.assertEqual({f.name: f.read_bytes() for f in self.wup.iterdir()}, self.original)
+
+    def test_a_motion_plus_game_is_left_alone(self) -> None:
+        self.modes("SMNP m\n")
+        self.assertEqual(self.auto(), 0)
+        self.assertEqual({f.name: f.read_bytes() for f in self.wup.iterdir()}, self.original)
+        self.assertFalse(self.backup.exists())
+
+    def test_the_backup_of_another_build_is_not_applied(self) -> None:
+        self.modes("SMNP r\n")
+        self.auto()
+        tmd = bytearray((self.wup / "title.tmd").read_bytes())
+        tmd[0x1DC] ^= 1  # the title version of a later build
+        (self.wup / "title.tmd").write_bytes(tmd)
+        before = (self.wup / "00000009.app").read_bytes()
+        self.assertEqual(self.auto("--mode", "nunchuk"), 1)
+        self.assertEqual((self.wup / "00000009.app").read_bytes(), before)
 
     def test_restore(self) -> None:
         self.run_tool("--backup", str(self.backup))

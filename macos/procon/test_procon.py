@@ -36,10 +36,15 @@ CLASSIC_ID = bytes.fromhex("0000a4200101")
 CALIBRATION = bytes.fromhex("e11f80e11f80e11f80e11f80000055aa")
 
 
-def patched_firmware() -> bytes:
-    """The base fw.img with the shipped patch applied."""
+REMOTE_PATCH = PATCH.with_name("fw-procon-remote.json")
+NUNCHUK_PATCH = PATCH.with_name("fw-procon-nunchuk.json")
+NUNCHUK_ID = bytes.fromhex("0000a4200000")
+
+
+def patched_firmware(patch: Path = PATCH) -> bytes:
+    """The base fw.img with one of the shipped patches applied."""
     fw = bytearray(FW.read_bytes())
-    doc = json.loads(PATCH.read_text())
+    doc = json.loads(patch.read_text())
     assert len(fw) == doc["size"]
     for e in doc["edits"]:
         new = bytes.fromhex(e["new"])
@@ -141,6 +146,7 @@ class Pro:
         self.mode = 0x30
         self.sticks = [0x800, 0x800, 0x800, 0x800]  # LX, RX, LY, RY
         self.buttons = 0xFFFF  # active low, bytes 8 and 9
+        self.clicks = 0xC3  # byte 10: the stick clicks in bits 1 (left) and 0 (right), active low
         self.received: list[bytes] = []
 
     def answer(self, out: bytes) -> list[bytes]:
@@ -171,7 +177,7 @@ class Pro:
 
     def data(self) -> bytes:
         """One input report in the current mode."""
-        ext = struct.pack("<4H", *self.sticks) + self.buttons.to_bytes(2, "big") + b"\xc3"
+        ext = struct.pack("<4H", *self.sticks) + self.buttons.to_bytes(2, "big") + bytes([self.clicks])
         if self.mode == 0x3D:
             return bytes([0x3D]) + ext.ljust(21, b"\0")
         return bytes([self.mode, 0, 0]) + b"\0" * 3
@@ -289,9 +295,9 @@ class ProController(unittest.TestCase):
                 self.assertEqual(link.connect(), CLASSIC_ID)
 
     def test_an_original_wii_remote_keeps_its_own_answers(self) -> None:
-        for extension in (None, CLASSIC_ID):
-            with self.subTest(extension=extension):
-                self.fw = Firmware(patched_firmware())
+        for patch, extension in ((p, e) for p in (PATCH, REMOTE_PATCH, NUNCHUK_PATCH) for e in (None, CLASSIC_ID)):
+            with self.subTest(patch=patch.name, extension=extension):
+                self.fw = Firmware(patched_firmware(patch))
                 link = Link(self.fw, Remote(extension))
                 self.assertEqual(link.handshake(), [(8, 0), (0, 56), (0, 56), (0, 42)])
                 self.assertEqual(link.read(0x002A, 56, registers=False)[2], bytes(range(0x2A, 0x62)))
@@ -504,6 +510,194 @@ class ProController(unittest.TestCase):
         self.assertEqual((a.report()[0], b.report()[0]), (0x37, 0x32))
         report = bytes([0x37]) + bytes(range(21))
         self.assertEqual(self.fw.to_game(0x0D, report), report)
+
+
+# the bit of each Pro button in bytes 8 and 9 of its report (pressed = 0), and of each Wii Remote button in bytes 1 and 2
+PRO = {name: 1 << i for i, name in enumerate("up left zr x a y b zl - r plus home minus l down right".split()) if name != "-"}
+WII = {"left": 0x0001, "right": 0x0002, "down": 0x0004, "up": 0x0008, "plus": 0x0010, "two": 0x0100, "one": 0x0200,
+       "b": 0x0400, "a": 0x0800, "minus": 0x1000, "home": 0x8000}
+
+
+@unittest.skipUnless(Uc and FW.is_file(), "needs unicorn and the r590 fw.img")
+class SidewaysRemote(unittest.TestCase):
+    """The patch for games that are played with the Wii Remote alone, held sideways."""
+
+    def setUp(self) -> None:
+        self.link = Link(Firmware(patched_firmware(REMOTE_PATCH)), Pro())
+        self.assertEqual(self.link.handshake(), [(8, 0), (0, 56), (0, 56), (0, 42)])
+        self.link.send(bytes([0x12, 0x00, 0x31]))  # buttons and accelerometer
+        self.link.report()  # the resting position of the sticks
+
+    def state(self, buttons: int = 0, sticks: tuple[int, int, int, int] = (0, 0, 0, 0)) -> tuple[int, tuple[int, ...]]:
+        """What the game reads (Wii Remote buttons, accelerometer) while the Pro holds these buttons and stick offsets."""
+        self.link.pro.buttons = 0xFFFF & ~buttons
+        self.link.pro.sticks = [0x800 + d for d in sticks]  # LX, RX, LY, RY
+        r = self.link.report()
+        self.assertEqual((r[0], len(r)), (0x31, 6))
+        return r[1] | r[2] << 8, tuple(r[3:6])
+
+    def test_idle_is_a_remote_lying_flat_with_nothing_pressed(self) -> None:
+        self.assertEqual(self.state(), (0, (0x80, 0x80, 0x9A)))
+
+    def test_the_game_sees_no_extension(self) -> None:
+        status = self.link.send(bytes([0x15, 0x00]))[0]
+        self.assertEqual((status[0], status[3] & 0x02), (0x20, 0))
+        self.assertEqual(self.link.read(0xA400FA, 6)[0], 7)
+
+    def test_the_d_pad_is_turned_for_the_sideways_hold(self) -> None:
+        for pro, wii in (("up", "right"), ("down", "left"), ("left", "up"), ("right", "down")):
+            with self.subTest(pro):
+                self.assertEqual(self.state(PRO[pro])[0], WII[wii])
+        for sticks, wii in (((0, 0, 900, 0), "right"), ((0, 0, -900, 0), "left"), ((-900, 0, 0, 0), "up"),
+                            ((900, 0, 0, 0), "down")):
+            with self.subTest(left_stick=wii):
+                self.assertEqual(self.state(sticks=sticks)[0], WII[wii])
+
+    def test_the_buttons(self) -> None:
+        for pro, wii in (("b", "two"), ("y", "one"), ("a", "a"), ("x", "b"), ("l", "b"), ("plus", "plus"),
+                         ("minus", "minus"), ("home", "home")):
+            with self.subTest(pro):
+                self.assertEqual(self.state(PRO[pro])[0], WII[wii])
+        self.assertEqual(self.state(PRO["b"] | PRO["y"] | PRO["up"])[0], WII["two"] | WII["one"] | WII["right"])
+
+    def test_zl_zr_and_r_shake(self) -> None:
+        for name in ("zl", "zr", "r"):
+            with self.subTest(name):
+                seen = {self.state(PRO[name])[1] for _ in range(20)}
+                self.assertEqual(seen, {(0x20,) * 3, (0xE0,) * 3})
+        self.assertEqual(self.state()[1], (0x80, 0x80, 0x9A))
+
+    def test_the_right_stick_tilts(self) -> None:
+        self.assertEqual(self.state(sticks=(0, 1100, 0, 0))[1], (0x80, 0x99, 0x9A))
+        self.assertEqual(self.state(sticks=(0, -1100, 0, 0))[1], (0x80, 0x66, 0x9A))
+        self.assertEqual(self.state(sticks=(0, 0, 0, 1100))[1], (0x66, 0x80, 0x9A))
+
+    def test_the_pro_is_asked_to_report_all_the_time(self) -> None:
+        self.link.send(bytes([0x12, 0x00, 0x31]))
+        self.assertEqual(self.link.pro.received[-1], bytes([0x12, 0x04, 0x3D]))
+
+    def test_the_other_reports_keep_the_buttons_held(self) -> None:
+        self.state(PRO["b"])
+        status = self.link.send(bytes([0x15, 0x00]))[0]
+        ack = self.link.send(bytes([0x11, 0x12]))[0]
+        for r in (status, ack):
+            self.assertEqual(r[1] | r[2] << 8, WII["two"])
+
+    def test_the_right_stick_also_aims_once_the_game_switches_the_camera_on(self) -> None:
+        self.link.send(bytes([0x12, 0x00, 0x33]))
+        self.assertEqual(self.link.report()[6:18], b"\xff" * 12)
+        for command in (0x13, 0x1A):
+            self.link.send(bytes([command, 0x06]))
+        self.link.pro.sticks = [0x800, 0x800 + 1100, 0x800, 0x800]
+        r = self.link.report()
+        self.assertEqual(extended_dots(r[6:18]), [(170, 384), (304, 384)])
+        self.assertEqual(r[3:6], bytes([0x80, 0x99, 0x9A]), "the stick keeps tilting")
+
+    def test_every_report_mode_keeps_its_length(self) -> None:
+        for mode, length in {0x30: 3, 0x31: 6, 0x32: 11, 0x33: 18, 0x34: 22, 0x35: 22, 0x36: 22, 0x37: 22, 0x3D: 22}.items():
+            with self.subTest(mode=hex(mode)):
+                self.link.send(bytes([0x12, 0x00, mode]))
+                r = self.link.report()
+                self.assertEqual((r[0], len(r)), (mode, length))
+
+
+def basic_dots(ir: bytes) -> list[tuple[int, int]]:
+    """The two dots of a 10 byte infrared report."""
+    hi = ir[2]
+    return [(ir[0] | (hi >> 4 & 3) << 8, ir[1] | (hi >> 6) << 8), (ir[3] | (hi & 3) << 8, ir[4] | (hi >> 2 & 3) << 8)]
+
+
+def extended_dots(ir: bytes) -> list[tuple[int, int]]:
+    """The first two dots of a 12 byte infrared report."""
+    return [(ir[i] | (ir[i + 2] >> 4 & 3) << 8, ir[i + 1] | (ir[i + 2] >> 6) << 8) for i in (0, 3)]
+
+
+@unittest.skipUnless(Uc and FW.is_file(), "needs unicorn and the r590 fw.img")
+class RemoteAndNunchuk(unittest.TestCase):
+    """The patch for games that are played with the Wii Remote and the Nunchuk."""
+
+    def setUp(self) -> None:
+        self.fw = Firmware(patched_firmware(NUNCHUK_PATCH))
+        self.link = Link(self.fw, Pro())
+        self.assertEqual(self.link.handshake(), [(8, 0), (0, 56), (0, 56), (0, 42)])
+        self.identification = self.link.connect()
+        self.link.send(bytes([0x12, 0x00, 0x37]))  # buttons, accelerometer, pointer and extension
+        self.link.report()  # the resting position of the sticks
+
+    def state(self, buttons: int = 0, sticks: tuple[int, int, int, int] = (0, 0, 0, 0), clicks: int = 0) -> bytes:
+        """The 0x37 report the game reads while the Pro holds these buttons, stick offsets and stick clicks."""
+        self.link.pro.buttons = 0xFFFF & ~buttons
+        self.link.pro.clicks = 0xC3 & ~clicks
+        self.link.pro.sticks = [0x800 + d for d in sticks]  # LX, RX, LY, RY
+        r = self.link.report()
+        self.assertEqual((r[0], len(r)), (0x37, 22))
+        return r
+
+    def test_the_game_finds_a_nunchuk_with_its_calibration(self) -> None:
+        self.assertEqual(self.identification, NUNCHUK_ID)
+        self.assertEqual(self.link.send(bytes([0x15, 0x00]))[0][3] & 0x02, 0x02)
+        err, _, data = self.link.read(0xA40020, 32)
+        self.assertEqual((err, data[:16]), (0, data[16:]))
+        self.assertEqual(data[14], sum(data[:14]) + 0x55 & 0xFF)
+        self.assertEqual(data[15], data[14] + 0x55 & 0xFF)
+        self.assertEqual((data[4], data[8], data[9], data[10]), (0xB3, 0xE0, 0x20, 0x80))
+
+    def test_idle(self) -> None:
+        r = self.state()
+        self.assertEqual(r[1:6].hex(), "000080809a")
+        self.assertEqual(r[6:16], b"\xff" * 10, "no dot while the game has not switched the camera on")
+        self.assertEqual(r[16:22].hex(), "80808080b303")
+
+    def test_the_left_stick_is_the_nunchuk_stick(self) -> None:
+        self.assertEqual(tuple(self.state(sticks=(1100, 0, -1100, 0))[16:18]), (231, 24))
+
+    def test_the_buttons(self) -> None:
+        for pro, wii in (("a", "a"), ("b", "a"), ("zr", "b"), ("r", "b"), ("plus", "plus"), ("minus", "minus"),
+                         ("home", "home"), ("up", "up"), ("down", "down"), ("left", "left"), ("right", "right")):
+            with self.subTest(pro):
+                r = self.state(PRO[pro])
+                self.assertEqual((r[1] | r[2] << 8, r[21]), (WII[wii], 0x03))
+        for name, c5 in (("zl", 0x02), ("l", 0x01)):  # Z and C of the Nunchuk, pressed = 0
+            with self.subTest(name):
+                r = self.state(PRO[name])
+                self.assertEqual((r[1] | r[2] << 8, r[21]), (0, c5))
+        for click, wii in ((2, "one"), (1, "two")):
+            r = self.state(clicks=click)
+            self.assertEqual(r[1] | r[2] << 8, WII[wii])
+
+    def test_x_and_y_shake_both_remote_and_nunchuk(self) -> None:
+        for name in ("x", "y"):
+            with self.subTest(name):
+                seen = {(bytes(r[3:6]), bytes(r[18:21])) for r in (self.state(PRO[name]) for _ in range(20))}
+                self.assertEqual(seen, {(b"\x20" * 3, b"\x20" * 3), (b"\xe0" * 3, b"\xe0" * 3)})
+
+    def test_the_right_stick_aims(self) -> None:
+        for command in (0x13, 0x1A):
+            self.link.send(bytes([command, 0x06]))
+        rest = basic_dots(self.state()[6:16])
+        self.assertEqual(rest, [(445, 384), (579, 384)])
+        right = basic_dots(self.state(sticks=(0, 1100, 0, 0))[6:16])
+        self.assertEqual(right, [(170, 384), (304, 384)], "aiming right makes the camera's x smaller")
+        up = basic_dots(self.state(sticks=(0, 0, 0, 1100))[6:16])
+        self.assertEqual(up, [(445, 109), (579, 109)])
+        far = basic_dots(self.state(sticks=(0, -2000, 0, -2000))[6:16])
+        self.assertEqual(far, [(720, 659), (854, 659)], "clamped inside the picture")
+        self.link.send(bytes([0x12, 0x00, 0x33]))
+        self.link.pro.sticks = [0x800] * 4
+        r = self.link.report()
+        self.assertEqual((r[0], len(r), extended_dots(r[6:18]), r[18:]), (0x33, 18, [(445, 384), (579, 384)], b""))
+        self.assertEqual(r[12:18], b"\xff" * 6)
+
+    def test_an_encrypted_link(self) -> None:
+        key = bytes(range(0x30, 0x40))
+        link = Link(Firmware(patched_firmware(NUNCHUK_PATCH)), Pro())
+        link.handshake()
+        data = link.connect(key)
+        link.fw.set_key(0x55, key)
+        self.assertEqual(link.fw.crypt(DECRYPT, 0x55, data, 0xFA), NUNCHUK_ID)
+        link.send(bytes([0x12, 0x00, 0x32]))
+        r = link.report()
+        self.assertEqual(link.fw.crypt(DECRYPT, 0x55, r[3:], 0)[:6].hex(), "80808080b303")
 
 
 if __name__ == "__main__":

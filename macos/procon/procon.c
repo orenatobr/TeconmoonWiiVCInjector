@@ -26,6 +26,14 @@ extern void fw_encrypt(u32 handle, u8 *data, u32 len, u32 offset);
 extern void fw_decrypt(u32 handle, u8 *data, u32 len, u32 offset);
 extern void fw_sync_after_write(const void *ptr, u32 len);
 
+/* What the Pro stands for. One build each: the code of all of them would not fit in the firmware. */
+#define CLASSIC 0 /* a Wii Remote with a Classic Controller */
+#define REMOTE 1  /* a Wii Remote alone, held sideways */
+#define NUNCHUK 2 /* a Wii Remote and a Nunchuk, the right stick as the pointer */
+#ifndef MODE
+#define MODE CLASSIC
+#endif
+
 #define SLOTS 6 /* four controllers, a balance board and one to spare */
 #define MAGIC 0x50524f31u /* "PRO1" */
 #define PROBE 2 /* slot.rd_moved: the pending read is our question, not the game's */
@@ -37,6 +45,8 @@ struct slot {
     u16 rd_size, rd_low;
     u32 rd_addr;
     u16 center[4];
+    u16 buttons; /* Wii Remote buttons of the last data report, for the other reports that carry them */
+    u8 tick;     /* counts reports while a shake button is held */
 };
 
 static struct {
@@ -96,8 +106,13 @@ static void push_ack(struct slot *s, u32 id)
         s->acks[s->nacks++] = id;
 }
 
+#if MODE == CLASSIC
 static const u8 calibration[16] = {0xe1, 0x1f, 0x80, 0xe1, 0x1f, 0x80, 0xe1, 0x1f,
                                    0x80, 0xe1, 0x1f, 0x80, 0,    0,    0x55, 0xaa};
+#elif MODE == NUNCHUK
+static const u8 calibration[16] = {0x80, 0x80, 0x80, 0,    0xb3, 0xb3, 0xb3, 0,
+                                   0xe0, 0x20, 0x80, 0xe0, 0x20, 0x80, 0xee, 0x43};
+#endif
 
 /* One byte of the memory the game believes the controller has: EEPROM (reg == 0) or the extension registers. */
 __attribute__((noinline)) static u32 memory(const struct slot *s, u32 reg, u32 addr)
@@ -114,20 +129,25 @@ __attribute__((noinline)) static u32 memory(const struct slot *s, u32 reg, u32 a
             return 0x9a;
         return i == 9 ? 0xa3 : 0;
     }
+#if MODE == REMOTE /* no extension: register reads are refused before anything asks here */
+    (void)s;
+    return 0;
+#else
     addr &= 0xff;
-    if (addr >= 0x20 && addr < 0x40) { /* Classic Controller calibration: max, min, center per axis, two checksums */
+    if (addr >= 0x20 && addr < 0x40) { /* the extension's calibration, twice, with its two checksum bytes */
         return calibration[addr & 0x0f];
     }
-    if (addr >= 0xfa) { /* 00 00 A4 20 <data format> 01: a Classic Controller */
+    if (addr >= 0xfa) { /* 00 00 A4 20 <data format> 01 is a Classic Controller, 00 00 A4 20 00 00 a Nunchuk */
         switch (addr) {
         case 0xfc: return 0xa4;
         case 0xfd: return 0x20;
-        case 0xfe: return s->fmt;
-        case 0xff: return 0x01;
+        case 0xfe: return MODE == CLASSIC ? s->fmt : 0;
+        case 0xff: return MODE == CLASSIC;
         default: return 0;
         }
     }
     return 0;
+#endif
 }
 
 __attribute__((noinline)) static void translate_out(u8 *r, struct slot *s)
@@ -142,8 +162,12 @@ __attribute__((noinline)) static void translate_out(u8 *r, struct slot *s)
         break;
     case 0x12: /* data reporting mode */
         s->mode = r[2];
-        if (s->pro)
+        if (s->pro) {
             r[2] = 0x3d;
+#if MODE != CLASSIC
+            r[1] |= 4; /* report all the time: a held shake button must keep moving the accelerometer */
+#endif
+        }
         break;
     case 0x13: /* infrared camera */
     case 0x1a:
@@ -209,8 +233,8 @@ __attribute__((noinline)) static void translate_out(u8 *r, struct slot *s)
         }
         if (!s->pro)
             break;
-        if (reg && (addr >> 16) != 0xa4)
-            s->rd_err = 7; /* no motion plus, speaker or infrared camera */
+        if (reg && (MODE == REMOTE || (addr >> 16) != 0xa4))
+            s->rd_err = 7; /* no extension, motion plus, speaker or infrared camera */
         else if ((reg ? addr & 0xff : addr) + size > 0x100)
             s->rd_err = 8;
         if (s->rd_err)
@@ -241,6 +265,13 @@ static int is_pro_id(const struct slot *s, const u8 *id, u32 *encrypted)
     return t[0] == 0x01 && t[1] == 0x20;
 }
 
+/* The Pro puts its own bits where a Wii Remote has its buttons. */
+static void put_buttons(u8 *r, const struct slot *s)
+{
+    r[1] = s->buttons;
+    r[2] = s->buttons >> 8;
+}
+
 __attribute__((noinline)) static void read_reply(u8 *r, struct slot *s)
 {
     u32 len = (r[3] >> 4) + 1, err = r[3] & 0x0f, off = (u32)r[4] << 8 | r[5];
@@ -253,7 +284,7 @@ __attribute__((noinline)) static void read_reply(u8 *r, struct slot *s)
         if (!err && r[6] == 0x01 && r[7] == 0x20)
             s->pro = 1;
         if (s->pro)
-            r[1] = r[2] = 0;
+            put_buttons(r, s);
         r[3] = 8;
         r[4] = 0x17;
         r[5] = 0x70;
@@ -291,7 +322,7 @@ __attribute__((noinline)) static void read_reply(u8 *r, struct slot *s)
     if (!s->pro)
         return;
 
-    r[1] = r[2] = 0;
+    put_buttons(r, s);
     r[4] = at >> 8;
     r[5] = at;
     if (s->rd_err) {
@@ -313,18 +344,26 @@ static u32 axis(u32 raw, u32 center, u32 shift, int mid, int max)
     return v < 0 ? 0 : v > max ? max : v;
 }
 
-/* Pro extension bytes to Classic Controller data in the format the game selected. */
-__attribute__((noinline)) static void classic_data(struct slot *s, const u8 *p, u8 *c)
+/* The four 12 bit axes of the Pro (LX, RX, LY, RY); the first report gives their resting position. */
+static void sticks(struct slot *s, const u8 *p, u32 *raw)
 {
-    u32 raw[4], i, lt, rt, x, y, rx, ry;
-
-    for (i = 0; i < 4; i++) /* LX, RX, LY, RY, little endian */
+    u32 i;
+    for (i = 0; i < 4; i++)
         raw[i] = p[2 * i] | (u32)(p[2 * i + 1] & 0x0f) << 8;
     if (!s->calibrated) {
         for (i = 0; i < 4; i++)
             s->center[i] = raw[i] - 0x800 + 500 < 1000 ? raw[i] : 0x800;
         s->calibrated = 1;
     }
+}
+
+#if MODE == CLASSIC
+/* Pro extension bytes to Classic Controller data in the format the game selected. */
+__attribute__((noinline)) static void classic_data(struct slot *s, const u8 *p, u8 *c)
+{
+    u32 raw[4], i, lt, rt, x, y, rx, ry;
+
+    sticks(s, p, raw);
     lt = p[8] & 0x20 ? 0 : 0xff; /* buttons are active low */
     rt = p[8] & 0x02 ? 0 : 0xff;
     zero(c, 9);
@@ -351,34 +390,147 @@ __attribute__((noinline)) static void classic_data(struct slot *s, const u8 *p, 
     c[4] = p[8] | 1;
     c[5] = p[9];
 }
+#else
+#define PUSH 600 /* how far the left stick goes before it counts as the D-pad */
+
+/*
+ * For each bit of the Pro's pressed buttons (~(p[8] << 8 | p[9])), the Wii Remote button it presses (byte 0 | byte 1 << 8).
+ */
+#if MODE == REMOTE
+/* Sideways, the D-pad is turned a quarter; B is 2 and Y is 1, A stays A, X and L are the B trigger; ZL, ZR and R shake. */
+#define SHAKE 0x0284
+static const u16 keys[16] = {0x0002, 0x0008, 0,      0x0400, 0x0800, 0x0200, 0x0100, 0,
+                             0,      0,      0x0010, 0x8000, 0x1000, 0x0400, 0x0001, 0x0004};
+#else
+/* Upright: B and A are A, ZR and R the B trigger, X and Y shake; ZL and L are Z and C of the Nunchuk. */
+#define SHAKE 0x0028
+static const u16 keys[16] = {0x0008, 0x0001, 0x0400, 0,      0x0800, 0,      0x0800, 0,
+                             0,      0x0400, 0x0010, 0x8000, 0x1000, 0,      0x0004, 0x0002};
+#endif
+
+/*
+ * Pro extension bytes to the buttons and accelerometer (5 bytes, h) of a Wii Remote and, in Nunchuk mode, the 6 bytes of the
+ * Nunchuk (c).
+ */
+__attribute__((noinline)) static void remote_data(struct slot *s, const u8 *p, u8 *h, u8 *c)
+{
+    u32 raw[4], i, k, w = 0, shake;
+
+    sticks(s, p, raw);
+    k = ~((u32)p[8] << 8 | p[9]) & 0xffff;
+    shake = k & SHAKE ? s->tick++ & 8 ? 0xe0 : 0x20 : 0; /* back and forth every 8 reports, far beyond 1 g */
+#if MODE == REMOTE
+    if ((int)raw[2] - s->center[2] > PUSH) /* the left stick doubles as the D-pad */
+        k |= 1 << 0;
+    if (s->center[2] - (int)raw[2] > PUSH)
+        k |= 1 << 14;
+    if (s->center[0] - (int)raw[0] > PUSH)
+        k |= 1 << 1;
+    if ((int)raw[0] - s->center[0] > PUSH)
+        k |= 1 << 15;
+    /* the right stick tilts: to the sides as when steering, forwards and back */
+    h[2] = axis(s->center[3], raw[3], 7, 0x80, 0xff);
+    h[3] = axis(raw[1], s->center[1], 7, 0x80, 0xff);
+    (void)c;
+#else
+    if (!(p[10] & 2)) /* the stick clicks are 1 and 2 */
+        w |= 0x0200;
+    if (!(p[10] & 1))
+        w |= 0x0100;
+    h[2] = h[3] = 0x80;
+    c[0] = axis(raw[0], s->center[0], 5, 128, 255);
+    c[1] = axis(raw[2], s->center[2], 5, 128, 255);
+    c[2] = c[3] = shake ? shake : 0x80;
+    c[4] = shake ? shake : 0xb3;
+    c[5] = 3 ^ ((k >> 7 & 1) | (k >> 13 & 1) << 1); /* Z and C, active low */
+#endif
+    for (i = 0; i < 16; i++)
+        if (k >> i & 1)
+            w |= keys[i];
+    h[0] = w;
+    h[1] = w >> 8;
+    h[4] = 0x9a;
+    if (shake)
+        h[2] = h[3] = h[4] = shake;
+}
+#endif
+
+#if MODE != CLASSIC
+/* How far the pointer is from the middle, in camera pixels, from an axis of the right stick (2 bytes of the Pro). */
+static int reach(const u8 *axis_bytes, u32 center)
+{
+    int d = (int)(axis_bytes[0] | (u32)(axis_bytes[1] & 0x0f) << 8) - (int)center;
+    return (d < -1100 ? -1100 : d > 1100 ? 1100 : d) >> 2;
+}
+
+/*
+ * The two lights of the sensor bar as the camera (1024 x 768) would see them with the pointer where the right stick is: n is
+ * 12 (position and size of each) or 10 (positions only) bytes. Aiming right or up makes the camera's x or y smaller.
+ */
+__attribute__((noinline)) static void dots(u8 *b, u32 n, const struct slot *s, const u8 *p)
+{
+    u32 x, y, i, at;
+
+    x = 512 - 67 - reach(p + 2, s->center[1]); /* the resting position is known: a data report has been read */
+    y = 384 - reach(p + 6, s->center[3]);
+    for (i = 0; i < 2; i++, x += 134) {
+        if (n == 12) {
+            at = 3 * i;
+            b[at] = x;
+            b[at + 1] = y;
+            b[at + 2] = (y >> 8) << 6 | (x >> 8) << 4 | 3;
+        } else { /* x1 y1 (high bits of both) x2 y2 */
+            at = 3 * i;
+            b[at] = x;
+            b[at + 1] = y;
+            b[2] = i ? b[2] | (y >> 8) << 2 | x >> 8 : (y >> 8) << 6 | (x >> 8) << 4;
+        }
+    }
+}
+#endif
 
 /* Turns a 0x3D report of the Pro into the report mode the game asked for; returns its length, report ID included. */
 __attribute__((noinline)) static u32 data_report(u8 *r, struct slot *s)
 {
-    u8 p[11], c[9];
+    u8 p[11], c[9], h[5];
     u32 i, mode, at, ir, ext;
 
     for (i = 0; i < sizeof(p); i++)
         p[i] = r[1 + i];
     if (s->pro_enc && s->enc)
         fw_decrypt(s->handle, p, sizeof(p), 0);
+#if MODE == CLASSIC
     classic_data(s, p, c);
+    h[0] = h[1] = 0; /* no Wii Remote button is pressed, and the remote lies flat */
+    h[2] = h[3] = 0x80;
+    h[4] = 0x9a;
+#else
+    zero(c, sizeof(c));
+    remote_data(s, p, h, c);
+#endif
+    s->buttons = h[0] | h[1] << 8;
 
     mode = s->mode >= 0x30 && s->mode <= 0x3d ? s->mode : 0x3d;
     if (mode == 0x3d) {
         at = 1;
         ext = 21;
     } else {
-        r[1] = r[2] = 0; /* no Wii Remote button is pressed */
+        r[1] = h[0];
+        r[2] = h[1];
         at = 3;
         if (mode == 0x31 || mode == 0x33 || mode == 0x35 || mode == 0x37) {
-            r[at++] = 0x80; /* remote lying flat */
-            r[at++] = 0x80;
-            r[at++] = 0x9a;
+            r[at++] = h[2];
+            r[at++] = h[3];
+            r[at++] = h[4];
         }
         ir = mode == 0x33 ? 12 : mode == 0x36 || mode == 0x37 ? 10 : 0;
-        while (ir--)
-            r[at++] = 0xff; /* no dot in sight */
+        for (i = 0; i < ir; i++)
+            r[at + i] = 0xff; /* no dot in sight */
+#if MODE != CLASSIC
+        if (ir && s->ir)
+            dots(r + at, ir, s, p);
+#endif
+        at += ir;
         ext = mode == 0x32 ? 8 : mode == 0x34 ? 19 : mode == 0x35 ? 16 : mode == 0x36 ? 9 : mode == 0x37 ? 6 : 0;
     }
     for (i = 0; i < ext; i++)
@@ -400,11 +552,11 @@ __attribute__((noinline)) static u32 translate_in(u8 *r, struct slot *s)
     }
     if (!s->pro)
         return 0;
-    if (r[0] == 0x20) { /* status: extension present, plus the speaker and camera the game thinks it enabled */
-        r[1] = r[2] = 0;
-        r[3] = (r[3] & 0xf3) | 2 | s->spk << 2 | s->ir << 3;
+    if (r[0] == 0x20) { /* status: extension or not, plus the speaker and camera the game thinks it enabled */
+        put_buttons(r, s);
+        r[3] = (r[3] & 0xf1) | (MODE == REMOTE ? 0 : 2) | s->spk << 2 | s->ir << 3;
     } else if (r[0] == 0x22) {
-        r[1] = r[2] = 0;
+        put_buttons(r, s);
         if (r[3] == 0x11 && s->nacks) {
             r[3] = s->acks[0];
             s->nacks--;

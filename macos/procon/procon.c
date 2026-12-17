@@ -1,0 +1,448 @@
+/*
+ * Wii U Pro Controller as a Classic Controller, for Wii games in vWii.
+ *
+ * Runs inside the OH1 module of the Wii VC IOS (code/fw.img), between the Bluetooth chip and the game. A real Pro Controller
+ * answers like a Wii Remote with a built-in extension that Wii games do not know (ID ....0120). This code rewrites both
+ * directions of that link so the game sees a Wii Remote with a Classic Controller:
+ *
+ *   game -> Pro: the reporting mode is forced to 0x3D (all 21 extension bytes), and everything the Pro lacks (infrared,
+ *                speaker, EEPROM calibration, register writes) is turned into a request it does answer.
+ *   Pro -> game: extension ID, calibration and data reports are rewritten; the data report gets the layout the game asked
+ *                for, encrypted with the game's own key when the game turned encryption on.
+ *
+ * Only controllers that answer with the Pro extension ID are touched. Nothing is done while the GamePad emulation is on
+ * (the firmware then talks to no real controller). See README.md.
+ */
+
+typedef unsigned char u8;
+typedef unsigned short u16;
+typedef unsigned int u32;
+
+/* Functions of the original firmware (addresses in procon.ld). */
+extern void fw_report_activity(u8 *report, u32 handle);
+extern u32 fw_output_activity(u8 *report, u32 handle, u32 emulating);
+extern void fw_set_key(u32 handle, const u8 *data, u32 offset, u32 len);
+extern void fw_encrypt(u32 handle, u8 *data, u32 len, u32 offset);
+extern void fw_decrypt(u32 handle, u8 *data, u32 len, u32 offset);
+extern void fw_sync_after_write(const void *ptr, u32 len);
+
+#define SLOTS 6 /* four controllers, a balance board and one to spare */
+#define MAGIC 0x50524f31u /* "PRO1" */
+
+struct slot {
+    u8 used, handle, pro, enc, pro_enc, fmt, mode, leds;
+    u8 ir, spk, calibrated, rd_pending, rd_reg, rd_err, rd_moved, nacks;
+    u8 acks[4];
+    u16 rd_size, rd_low;
+    u32 rd_addr;
+    u16 center[4];
+};
+
+static struct {
+    u32 magic;
+    u32 next;
+    struct slot slots[SLOTS];
+} g __attribute__((section(".bss.g")));
+
+static void zero(void *p, u32 n)
+{
+    u8 *b = p;
+    while (n--)
+        *b++ = 0;
+}
+
+static struct slot *reset(struct slot *s, u32 handle)
+{
+    zero(s, sizeof(*s));
+    s->used = 1;
+    s->handle = handle;
+    s->fmt = 1;
+    return s;
+}
+
+static struct slot *find(u32 handle)
+{
+    u32 i;
+    if (g.magic != MAGIC) {
+        zero(&g, sizeof(g));
+        g.magic = MAGIC;
+    }
+    for (i = 0; i < SLOTS; i++)
+        if (g.slots[i].used && g.slots[i].handle == handle)
+            return &g.slots[i];
+    for (i = 0; i < SLOTS; i++)
+        if (!g.slots[i].used)
+            return reset(&g.slots[i], handle);
+    if (++g.next >= SLOTS)
+        g.next = 0;
+    return reset(&g.slots[g.next], handle);
+}
+
+/* The handle belongs to someone else from now on: give its slot back, so slots of gone controllers never pile up. */
+static void release(u32 handle)
+{
+    u32 i;
+    if (g.magic != MAGIC)
+        return;
+    for (i = 0; i < SLOTS; i++)
+        if (g.slots[i].handle == handle)
+            g.slots[i].used = 0;
+}
+
+static void push_ack(struct slot *s, u32 id)
+{
+    if (s->nacks < sizeof(s->acks))
+        s->acks[s->nacks++] = id;
+}
+
+static const u8 calibration[16] = {0xe1, 0x1f, 0x80, 0xe1, 0x1f, 0x80, 0xe1, 0x1f,
+                                   0x80, 0xe1, 0x1f, 0x80, 0,    0,    0x55, 0xaa};
+
+/* One byte of the memory the game believes the controller has: EEPROM (reg == 0) or the extension registers. */
+__attribute__((noinline)) static u32 memory(const struct slot *s, u32 reg, u32 addr)
+{
+    if (!reg) {
+        u32 i = addr - 0x16;
+        if (i >= 20) /* accelerometer calibration lives at 0x16 and 0x20, the rest (infrared, Mii) reads as zero */
+            return 0;
+        if (i >= 10)
+            i -= 10;
+        if (i < 3)
+            return 0x80;
+        if (i >= 4 && i < 7)
+            return 0x9a;
+        return i == 9 ? 0xa3 : 0;
+    }
+    addr &= 0xff;
+    if (addr >= 0x20 && addr < 0x40) { /* Classic Controller calibration: max, min, center per axis, two checksums */
+        return calibration[addr & 0x0f];
+    }
+    if (addr >= 0xfa) { /* 00 00 A4 20 <data format> 01: a Classic Controller */
+        switch (addr) {
+        case 0xfc: return 0xa4;
+        case 0xfd: return 0x20;
+        case 0xfe: return s->fmt;
+        case 0xff: return 0x01;
+        default: return 0;
+        }
+    }
+    return 0;
+}
+
+__attribute__((noinline)) static void translate_out(u8 *r, struct slot *s)
+{
+    u32 addr, size, reg;
+
+    switch (r[0]) {
+    case 0x11: /* LEDs */
+        s->leds = r[1] & 0xf0;
+        if (s->pro && (r[1] & 2))
+            push_ack(s, 0x11);
+        break;
+    case 0x12: /* data reporting mode */
+        s->mode = r[2];
+        if (s->pro)
+            r[2] = 0x3d;
+        break;
+    case 0x13: /* infrared camera */
+    case 0x1a:
+    case 0x14: /* speaker */
+    case 0x19:
+        if (r[0] == 0x13 || r[0] == 0x1a)
+            s->ir = (r[1] >> 2) & 1;
+        else
+            s->spk = (r[1] >> 2) & 1;
+        if (s->pro) { /* the Pro has neither: send its LEDs instead and rename the acknowledgement */
+            if (r[1] & 2)
+                push_ack(s, r[0]);
+            r[0] = 0x11;
+            r[1] = s->leds | (r[1] & 3);
+        }
+        break;
+    case 0x16: /* write memory */
+        reg = r[1] & 4;
+        addr = (u32)r[2] << 16 | (u32)r[3] << 8 | r[4];
+        if (reg) {
+            if (addr == 0xa400f0) {
+                if (r[6] == 0xaa)
+                    s->enc = 1;
+                else if (r[6] == 0x55)
+                    s->enc = 0;
+            }
+            if (addr == 0xa400fe)
+                s->fmt = r[6];
+            if (addr >= 0xa40040 && addr < 0xa40050)
+                fw_set_key(s->handle, r + 6, addr - 0xa40040, r[5] & 0x1f);
+        }
+        if (s->pro) { /* always a harmless write, so the Pro never turns its own encryption on */
+            r[1] = (r[1] & 1) | 4;
+            r[2] = 0xa4;
+            r[3] = 0;
+            r[4] = 0xf0;
+            r[5] = 1;
+            r[6] = 0x55;
+        }
+        break;
+    case 0x17: /* read memory */
+        reg = r[1] & 4;
+        addr = (u32)r[2] << 16 | (u32)r[3] << 8 | r[4];
+        size = (u32)r[5] << 8 | r[6];
+        s->rd_pending = 1;
+        s->rd_reg = reg != 0;
+        s->rd_addr = addr;
+        s->rd_low = addr;
+        s->rd_size = size;
+        s->rd_err = 0;
+        s->rd_moved = s->pro;
+        if (!s->pro)
+            break;
+        if (reg && (addr >> 16) != 0xa4)
+            s->rd_err = 7; /* no motion plus, speaker or infrared camera */
+        else if ((reg ? addr & 0xff : addr) + size > 0x100)
+            s->rd_err = 8;
+        if (s->rd_err)
+            size = 1;
+        /* ask for registers the Pro does have; the reply is rewritten with what the game asked for */
+        r[1] = (r[1] & 1) | 4;
+        r[2] = 0xa4;
+        r[3] = 0;
+        r[4] = 0;
+        r[5] = size >> 8;
+        r[6] = size;
+        break;
+    }
+}
+
+static int is_pro_id(const struct slot *s, const u8 *id, u32 *encrypted)
+{
+    u8 t[2];
+    t[0] = id[0];
+    t[1] = id[1];
+    *encrypted = 0;
+    if (t[0] == 0x01 && t[1] == 0x20)
+        return 1;
+    if (!s->enc)
+        return 0;
+    fw_decrypt(s->handle, t, 2, 0xfe);
+    *encrypted = 1;
+    return t[0] == 0x01 && t[1] == 0x20;
+}
+
+__attribute__((noinline)) static void read_reply(u8 *r, struct slot *s)
+{
+    u32 len = (r[3] >> 4) + 1, err = r[3] & 0x0f, off = (u32)r[4] << 8 | r[5];
+    u32 pos, at, i, encrypted;
+
+    if (!s->rd_pending)
+        return;
+    /* position of this chunk inside the request, whether the address was rewritten or not */
+    pos = s->rd_moved ? off : (u16)(off - s->rd_low);
+    at = s->rd_addr + pos;
+
+    /* A Wii Remote never fails to read its own calibration; the Pro has none. This comes before the identification. */
+    if (err && !s->rd_moved && !s->rd_reg && s->rd_addr + s->rd_size <= 0x100) {
+        s->pro = 1;
+        if (s->rd_size > 16) { /* one reply cannot carry it: the game asks again and the retry is answered */
+            s->rd_pending = 0;
+            return;
+        }
+        len = s->rd_size;
+        err = 0;
+    }
+
+    if (!s->rd_moved && s->rd_reg && (s->rd_addr >> 16) == 0xa4 && !err) { /* a controller tells what it is */
+        i = 0xfe - (off & 0xff);
+        if ((off & 0xff) <= 0xfe && i + 2 <= len) {
+            s->pro = is_pro_id(s, r + 6 + i, &encrypted);
+            if (s->pro) {
+                s->pro_enc = encrypted;
+                s->calibrated = 0;
+            }
+        }
+    }
+
+    if (pos + len >= s->rd_size || err || s->rd_err)
+        s->rd_pending = 0;
+    if (!s->pro)
+        return;
+
+    r[1] = r[2] = 0;
+    r[4] = at >> 8;
+    r[5] = at;
+    if (s->rd_err) {
+        r[3] = s->rd_err;
+        zero(r + 6, 16);
+        return;
+    }
+    r[3] = (len - 1) << 4;
+    for (i = 0; i < 16; i++)
+        r[6 + i] = i < len ? memory(s, s->rd_reg, at + i) : 0;
+    if (s->rd_reg && s->enc)
+        fw_encrypt(s->handle, r + 6, len, at & 0xff);
+}
+
+/* Pro stick (12 bit) to a Classic Controller axis: center + delta * 3 / 2^shift, clamped. */
+static u32 axis(u32 raw, u32 center, u32 shift, int mid, int max)
+{
+    int v = mid + ((((int)raw - (int)center) * 3) >> shift);
+    return v < 0 ? 0 : v > max ? max : v;
+}
+
+/* Pro extension bytes to Classic Controller data in the format the game selected. */
+__attribute__((noinline)) static void classic_data(struct slot *s, const u8 *p, u8 *c)
+{
+    u32 raw[4], i, lt, rt, x, y, rx, ry;
+
+    for (i = 0; i < 4; i++) /* LX, RX, LY, RY, little endian */
+        raw[i] = p[2 * i] | (u32)(p[2 * i + 1] & 0x0f) << 8;
+    if (!s->calibrated) {
+        for (i = 0; i < 4; i++)
+            s->center[i] = raw[i] - 0x800 + 500 < 1000 ? raw[i] : 0x800;
+        s->calibrated = 1;
+    }
+    lt = p[8] & 0x20 ? 0 : 0xff; /* buttons are active low */
+    rt = p[8] & 0x02 ? 0 : 0xff;
+    zero(c, 9);
+    if (s->fmt == 2 || s->fmt == 3) {
+        u32 k = s->fmt == 2; /* format 2 has one extra byte of low bits before the triggers */
+        for (i = 0; i < 4; i++)
+            c[i] = axis(raw[i], s->center[i], 5, 128, 255);
+        c[4 + k] = lt;
+        c[5 + k] = rt;
+        c[6 + k] = p[8] | 1;
+        c[7 + k] = p[9];
+        return;
+    }
+    x = axis(raw[0], s->center[0], 7, 32, 63);
+    rx = axis(raw[1], s->center[1], 8, 16, 31);
+    y = axis(raw[2], s->center[2], 7, 32, 63);
+    ry = axis(raw[3], s->center[3], 8, 16, 31);
+    lt >>= 3;
+    rt >>= 3;
+    c[0] = (rx >> 3) << 6 | x;
+    c[1] = ((rx >> 1) & 3) << 6 | y;
+    c[2] = (rx & 1) << 7 | (lt >> 3) << 5 | ry;
+    c[3] = (lt & 7) << 5 | rt;
+    c[4] = p[8] | 1;
+    c[5] = p[9];
+}
+
+/* Turns a 0x3D report of the Pro into the report mode the game asked for; returns its length, report ID included. */
+__attribute__((noinline)) static u32 data_report(u8 *r, struct slot *s)
+{
+    u8 p[11], c[9];
+    u32 i, mode, at, ir, ext;
+
+    for (i = 0; i < sizeof(p); i++)
+        p[i] = r[1 + i];
+    if (s->pro_enc && s->enc)
+        fw_decrypt(s->handle, p, sizeof(p), 0);
+    classic_data(s, p, c);
+
+    mode = s->mode >= 0x30 && s->mode <= 0x3d ? s->mode : 0x3d;
+    if (mode == 0x3d) {
+        at = 1;
+        ext = 21;
+    } else {
+        r[1] = r[2] = 0; /* no Wii Remote button is pressed */
+        at = 3;
+        if (mode == 0x31 || mode == 0x33 || mode == 0x35 || mode == 0x37) {
+            r[at++] = 0x80; /* remote lying flat */
+            r[at++] = 0x80;
+            r[at++] = 0x9a;
+        }
+        ir = mode == 0x33 ? 12 : mode == 0x36 || mode == 0x37 ? 10 : 0;
+        while (ir--)
+            r[at++] = 0xff; /* no dot in sight */
+        ext = mode == 0x32 ? 8 : mode == 0x34 ? 19 : mode == 0x35 ? 16 : mode == 0x36 ? 9 : mode == 0x37 ? 6 : 0;
+    }
+    for (i = 0; i < ext; i++)
+        r[at + i] = i < sizeof(c) ? c[i] : 0;
+    if (s->enc && ext)
+        fw_encrypt(s->handle, r + at, ext, 0);
+    r[0] = mode;
+    return at + ext;
+}
+
+/* Rewrites one input report in place; returns the new length (report ID included) or 0 when it did not change. */
+__attribute__((noinline)) static u32 translate_in(u8 *r, struct slot *s)
+{
+    u32 i;
+
+    if (r[0] == 0x21) {
+        read_reply(r, s);
+        return 0;
+    }
+    if (!s->pro)
+        return 0;
+    if (r[0] == 0x20) { /* status: extension present, plus the speaker and camera the game thinks it enabled */
+        r[1] = r[2] = 0;
+        r[3] = (r[3] & 0xf3) | 2 | s->spk << 2 | s->ir << 3;
+    } else if (r[0] == 0x22) {
+        r[1] = r[2] = 0;
+        if (r[3] == 0x11 && s->nacks) {
+            r[3] = s->acks[0];
+            s->nacks--;
+            for (i = 0; i < s->nacks; i++)
+                s->acks[i] = s->acks[i + 1];
+            r[4] = 0;
+        } else if (r[3] == 0x16) {
+            r[4] = 0;
+        }
+    } else if (r[0] == 0x3d) {
+        return data_report(r, s);
+    }
+    return 0;
+}
+
+/*
+ * Called for every finished USB transfer of the Bluetooth chip, before the game gets it. ``xfer`` is the firmware's transfer
+ * record: length at +6, buffer at +8.
+ */
+void procon_in(u8 *xfer)
+{
+    u8 *buf = *(u8 **)(xfer + 8);
+    u32 len = *(u16 *)(xfer + 6), acl, n;
+
+    /* HCI Connection Complete or Disconnection Complete: forget what that handle was */
+    if (((buf[0] == 0x03 && buf[1] == 0x0b) || (buf[0] == 0x05 && buf[1] == 0x04)) && buf[2] == 0) {
+        release(buf[3]);
+        return;
+    }
+    if (buf[8] != 0xa1 || buf[9] < 0x20 || buf[9] > 0x3f)
+        return;
+    acl = buf[2] | (u32)buf[3] << 8;
+    /* only whole reports: the layouts are read and written in full, so the length can only shrink */
+    n = buf[9] == 0x20 ? 7 : buf[9] == 0x22 ? 5 : 22;
+    if ((buf[1] & 0x30) == 0x20 && acl + 4 == len && acl >= n + 5) {
+        n = translate_in(buf + 9, find(buf[0]));
+        if (n) { /* HID header 0xA1 + report, then the L2CAP, ACL and transfer lengths */
+            buf[2] = n + 5;
+            buf[3] = 0;
+            buf[4] = n + 1;
+            buf[5] = 0;
+            *(u16 *)(xfer + 6) = len = n + 9;
+        }
+        fw_sync_after_write(buf, len);
+    }
+    fw_report_activity(buf + 9, buf[0]);
+}
+
+/*
+ * Called for every bulk transfer of the game that carries what looks like an output report; replaces the firmware's own
+ * activity hook. ``transfer + 0xc`` points at the ioctlv vectors of the request: endpoint, length, data. The same call is
+ * made for read requests, whose buffer may still hold an old report, so only the OUT endpoint is translated.
+ */
+u32 procon_out(u8 *report, u32 handle, u32 emulating, const u8 *transfer)
+{
+    u8 *const *vectors = *(u8 *const *const *)(transfer + 0xc);
+    if (!emulating && *vectors[0] == 0x02) {
+        u8 *buf = report - 9;
+        u32 acl = buf[2] | (u32)buf[3] << 8, need = report[0] == 0x16 || report[0] == 0x17 ? 7 : report[0] == 0x12 ? 3 : 2;
+        if (acl >= need + 5) {
+            translate_out(report, find(handle));
+            fw_sync_after_write(buf, 4 + acl);
+        }
+    }
+    return fw_output_activity(report, handle, emulating);
+}

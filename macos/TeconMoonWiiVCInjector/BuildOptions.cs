@@ -21,6 +21,8 @@ public sealed class BuildOptions
     /// <summary>nfs2iso2nfs patch flags: "", "-horizontal", "-wiimote", "-instantcc" or "-nocc".</summary>
     public string NfsPatch { get; set; } = "";
     public bool LrPatch { get; set; }
+    /// <summary>Wii games only: patch fw.img so a Wii U Pro Controller acts as a Classic Controller (see <see cref="ProControllerPatch"/>).</summary>
+    public bool ProController { get; set; } = true;
     public bool Passthrough { get; set; } = true;
     public bool Wiimmfi { get; set; }
     public bool ForceCC { get; set; }

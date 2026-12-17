@@ -106,6 +106,11 @@ public static class BuildEngine
             try { Exec(nfs[0], [.. nfs.Skip(1), .. Metadata.NfsArgs(o.System, iso, patch, o.LrPatch, o.Passthrough)], Path.Combine(buildDir, "content")); }
             finally { File.Delete(wiiKeyFile); }
             if (iso.StartsWith(work)) File.Delete(iso);
+            if (o.System == "wii" && o.ProController)
+            {
+                ProControllerPatch.Apply(Path.Combine(buildDir, "code", "fw.img"));
+                Emit("Wii U Pro Controller patched into fw.img (acts as a Classic Controller)");
+            }
             var nfsFile = Path.Combine(buildDir, "content", "hif_000000.nfs");
             if (!File.Exists(nfsFile) || new FileInfo(nfsFile).Length == 0)
                 throw new InvalidOperationException("nfs2iso2nfs did not produce content/hif_000000.nfs, so the package would not contain the game.");

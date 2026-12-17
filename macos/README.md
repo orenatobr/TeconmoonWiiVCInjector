@@ -105,6 +105,11 @@ starts, also from a WUP, without rebuilding the WUP and without changing `nincfg
 The `main.dol` of a GameCube WUP is FIX94's Nintendont autoboot forwarder. This app ships a patched copy of it (`autobooter/`) that keeps the picture off until the Nintendont loader runs, aimed at the green band with noise
 that shows for about a second before a game starts (FIX94/Nintendont issue 1301). It only reaches a WUP built by this version, so inject the game again. Confirmed on a console with one game (the band is gone), see `autobooter/README.md`.
 
+## Wii U Pro Controller in Wii games
+
+On by default for Wii games ("Wii U Pro Controller works as a Classic Controller"): the package's `code/fw.img` is patched so the game sees a synced Pro Controller as a Wii Remote with a Classic Controller. Sync it in vWii first and, if the
+game asks about the GamePad, answer No. `procon/patch_wup.py` does the same to a package built earlier and can undo it. Checked in an ARM emulator, **not yet on a console**. See [`procon/README.md`](procon/README.md).
+
 ## Cheat codes (GameCube and Wii)
 
 The button "Download from https://dolphin-emu.org/compat/" (next to the game file, Wii Retail or GC Retail mode) opens a list of Gecko and Action Replay codes for the loaded game.

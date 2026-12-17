@@ -188,6 +188,8 @@ public partial class MainWindow : Window
         if (!_ready || WiiRetail.IsChecked != true) return;
         WiiVMC.IsEnabled = true;
         Wiimmfi.IsEnabled = true;
+        ProController.IsEnabled = true;
+        ProController.IsChecked = true;
         RepoDownload.IsEnabled = true;
         GameSourceButton.IsEnabled = true;
         GameSourceButton.Content = ButtonText("Browse...");
@@ -215,7 +217,7 @@ public partial class MainWindow : Window
     private void WiiHomebrew_CheckedChanged(object? s, RoutedEventArgs e)
     {
         if (!_ready || WiiHomebrew.IsChecked != true) return;
-        Off(WiiVMC); Off(Wiimmfi);
+        Off(WiiVMC); Off(Wiimmfi); Off(ProController);
         RepoDownload.IsEnabled = false;
         GameSourceButton.IsEnabled = true;
         GameSourceButton.Content = ButtonText("Browse...");
@@ -235,7 +237,7 @@ public partial class MainWindow : Window
     private async void WiiNAND_CheckedChanged(object? s, RoutedEventArgs e)
     {
         if (!_ready || WiiNAND.IsChecked != true) return;
-        Off(WiiVMC); Off(Wiimmfi);
+        Off(WiiVMC); Off(Wiimmfi); Off(ProController);
         RepoDownload.IsEnabled = true;
         GameSourceButton.IsEnabled = false;
         GameSourceButton.Content = ButtonText("TitleID...");
@@ -282,7 +284,7 @@ public partial class MainWindow : Window
     private void GCRetail_CheckedChanged(object? s, RoutedEventArgs e)
     {
         if (!_ready || GCRetail.IsChecked != true) return;
-        Off(WiiVMC); Off(Wiimmfi);
+        Off(WiiVMC); Off(Wiimmfi); Off(ProController);
         RepoDownload.IsEnabled = true;
         GameSourceButton.IsEnabled = true;
         GameSourceButton.Content = ButtonText("Browse...");
@@ -911,6 +913,7 @@ public partial class MainWindow : Window
             DrcUse = DRCUSE,
             NfsPatch = nfspatchflag.Trim(),
             LrPatch = LRPatch.IsChecked == true,
+            ProController = ProController.IsChecked == true,
             Passthrough = DisablePassthrough.IsChecked != true,
             Wiimmfi = Wiimmfi.IsChecked == true,
             ForceCC = ForceCC.IsChecked == true,

@@ -249,7 +249,12 @@ internal static class SelfTest
                 System = "wii", GamePath = iso, OutputDir = Path.Combine(tmp, "out"), Title1 = "Test Wii", Title2 = "Line 2", IconPath = icon, BannerPath = icon,
                 CommonKey = commonKey, TitleKey = titleKey, ForceCC = true,
             };
+            var proPatched = 0;
+            void CountPro(string l) { if (l.StartsWith("Wii U Pro Controller patched", StringComparison.Ordinal)) proPatched++; }
+            BuildEngine.Log += CountPro;
             VerifyPackage("wii build (ForceCC)", RunTracked(o, prog), "00050002" + Convert.ToHexString(Encoding.Latin1.GetBytes(id)), Path.Combine(tmp, "out"));
+            BuildEngine.Log -= CountPro;
+            Check("wii build (ForceCC): fw.img got the Pro Controller patch after nfs2iso2nfs", proPatched == 1);
 
             // WBFS input: same disc as a .wbfs, goes through the extra `wit copy --iso` step
             var wbfsDir = Path.Combine(tmp, "wbfs"); Directory.CreateDirectory(wbfsDir);

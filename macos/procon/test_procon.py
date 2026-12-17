@@ -39,6 +39,7 @@ CALIBRATION = bytes.fromhex("e11f80e11f80e11f80e11f80000055aa")
 REMOTE_PATCH = PATCH.with_name("fw-procon-remote.json")
 NUNCHUK_PATCH = PATCH.with_name("fw-procon-nunchuk.json")
 NUNCHUK_ID = bytes.fromhex("0000a4200000")
+UPRIGHT_PATCH = PATCH.with_name("fw-procon-upright.json")
 
 
 def patched_firmware(patch: Path = PATCH) -> bytes:
@@ -295,7 +296,7 @@ class ProController(unittest.TestCase):
                 self.assertEqual(link.connect(), CLASSIC_ID)
 
     def test_an_original_wii_remote_keeps_its_own_answers(self) -> None:
-        for patch, extension in ((p, e) for p in (PATCH, REMOTE_PATCH, NUNCHUK_PATCH) for e in (None, CLASSIC_ID)):
+        for patch, extension in ((p, e) for p in (PATCH, REMOTE_PATCH, NUNCHUK_PATCH, UPRIGHT_PATCH) for e in (None, CLASSIC_ID)):
             with self.subTest(patch=patch.name, extension=extension):
                 self.fw = Firmware(patched_firmware(patch))
                 link = Link(self.fw, Remote(extension))
@@ -758,7 +759,7 @@ class RemoteAndNunchuk(unittest.TestCase):
         self.assertEqual(tuple(self.state(sticks=(1100, 0, -1100, 0))[16:18]), (231, 24))
 
     def test_the_buttons(self) -> None:
-        for pro, wii in (("a", "a"), ("b", "a"), ("zr", "b"), ("plus", "plus"), ("minus", "minus"),
+        for pro, wii in (("a", "a"), ("b", "a"), ("y", "b"), ("zr", "b"), ("plus", "plus"), ("minus", "minus"),
                          ("home", "home"), ("up", "up"), ("down", "down"), ("left", "left"), ("right", "right")):
             with self.subTest(pro):
                 r = self.state(PRO[pro])
@@ -771,8 +772,8 @@ class RemoteAndNunchuk(unittest.TestCase):
             r = self.state(clicks=click)
             self.assertEqual(r[1] | r[2] << 8, WII[wii])
 
-    def test_x_and_y_shake_both_remote_and_nunchuk(self) -> None:
-        for name in ("x", "y"):
+    def test_x_shakes_both_remote_and_nunchuk(self) -> None:
+        for name in ("x",):
             with self.subTest(name):
                 reports = [self.state(PRO[name]) for _ in range(120)]
                 for start in (3, 18):  # the accelerometer of the remote, then of the Nunchuk
@@ -829,6 +830,53 @@ class RemoteAndNunchuk(unittest.TestCase):
         link.send(bytes([0x12, 0x00, 0x32]))
         r = link.report()
         self.assertEqual(link.fw.crypt(DECRYPT, 0x55, r[3:], 0)[:6].hex(), "80808080b303")
+
+
+@unittest.skipUnless(Uc and FW.is_file(), "needs unicorn and the r590 fw.img")
+class PointedRemote(unittest.TestCase):
+    """The patch for games played with the Wii Remote alone, pointed at the screen."""
+
+    def setUp(self) -> None:
+        self.link = Link(Firmware(patched_firmware(UPRIGHT_PATCH)), Pro())
+        self.assertEqual(self.link.handshake(), [(8, 0), (0, 56), (0, 56), (0, 42)])
+        self.link.send(bytes([0x12, 0x00, 0x33]))
+        self.link.report()
+
+    def read(self, buttons: int = 0, sticks: tuple[int, int, int, int] = (0, 0, 0, 0)) -> bytes:
+        self.link.pro.buttons = 0xFFFF & ~buttons
+        self.link.pro.sticks = [0x800 + d for d in sticks]
+        return self.link.report()
+
+    def test_no_extension_and_the_d_pad_as_it_is(self) -> None:
+        self.assertEqual(self.link.send(bytes([0x15, 0x00]))[0][3] & 0x02, 0)
+        self.assertEqual(self.link.read(0xA400FA, 6)[0], 7)
+        for pro, wii in (("up", "up"), ("left", "left"), ("a", "a"), ("b", "a"), ("y", "b"), ("plus", "plus")):
+            with self.subTest(pro):
+                r = self.read(PRO[pro])
+                self.assertEqual(r[1] | r[2] << 8, WII[wii])
+
+    def test_the_pointer_is_on_the_screen_at_rest_and_follows_the_stick(self) -> None:
+        for command in (0x13, 0x1A):
+            self.link.send(bytes([command, 0x06]))
+        self.assertEqual(extended_dots(self.read()[6:18]), [(445, 384), (579, 384)])
+        self.assertGreater(cursor(extended_dots(self.read(sticks=(0, 1100, 0, 0))[6:18]))[0], 0.5)
+        self.assertLess(cursor(extended_dots(self.read(sticks=(0, 0, 0, 1100))[6:18]))[1], -0.5)
+
+
+@unittest.skipUnless(Uc and FW.is_file(), "needs unicorn and the r590 fw.img")
+class Rumble(unittest.TestCase):
+    """The motor bit of every output report must reach the Pro, whatever the report is rewritten into."""
+
+    def test_the_motor_bit_survives_in_every_mode(self) -> None:
+        reports = (bytes([0x10, 1]), bytes([0x11, 0x11]), bytes([0x12, 1, 0x34]), bytes([0x13, 5]), bytes([0x14, 5]),
+                   bytes([0x15, 1]), bytes([0x16, 5, 0xA4, 0, 0xF0, 1, 0x55]) + bytes(15), bytes([0x17, 5, 0xA4, 0, 0xFA, 0, 6]))
+        for patch in (PATCH, REMOTE_PATCH, NUNCHUK_PATCH, UPRIGHT_PATCH):
+            fw = Firmware(patched_firmware(patch))
+            Link(fw, Pro()).handshake()
+            for r in reports:
+                with self.subTest(patch=patch.name, report=hex(r[0])):
+                    self.assertEqual(fw.to_controller(0x0B, r)[1] & 1, 1)
+                    self.assertEqual(fw.to_controller(0x0B, bytes([r[0], r[1] & ~1]) + r[2:])[1] & 1, 0)
 
 
 if __name__ == "__main__":

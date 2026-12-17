@@ -1,0 +1,5 @@
+# Discs whose controller GameTDB's list gets wrong for this purpose: "ID4 mode  # reason". gen_controls.py applies these last.
+# Modes: n Wii Remote and Nunchuk, u Wii Remote pointed at the screen, r Wii Remote held sideways, c Classic Controller.
+RWLP r  # Wario Land: Shake It! has no Nunchuk support, GameTDB lists it as optional
+R7PP r  # Punch-Out!!: with the Nunchuk each hand punches by shaking it, the sideways scheme is played with buttons
+RPBP u  # Pokemon Battle Revolution is played pointing at the screen, which GameTDB cannot say

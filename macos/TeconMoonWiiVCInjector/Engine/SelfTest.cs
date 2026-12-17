@@ -241,10 +241,10 @@ internal static class SelfTest
             File.Copy(Path.Combine(Tools.Root, "DOL", "nintendont_default_autobooter.dol"), Path.Combine(baseDir, "sys", "main.dol"), true);
             Directory.CreateDirectory(Path.Combine(baseDir, "files"));
             var iso = Path.Combine(tmp, "test.iso");
-            // the disc ID of New Super Mario Bros. Wii, so the automatic Pro Controller mode has something to find
-            Tools.Run(wit, ["copy", baseDir, iso, "--links", "--iso", "--id", "SMNP01"], null, default);
+            // the disc ID of Super Paper Mario, so the automatic Pro Controller mode has something to find
+            Tools.Run(wit, ["copy", baseDir, iso, "--links", "--iso", "--id", "R8PP01"], null, default);
             var id = Metadata.ReadGameId(iso);
-            Check("synthetic ISO carries the id asked for", id.StartsWith("SMNP", StringComparison.Ordinal));
+            Check("synthetic ISO carries the id asked for", id.StartsWith("R8PP", StringComparison.Ordinal));
             Console.WriteLine("synthetic ISO id: " + id);
             o = new BuildOptions
             {

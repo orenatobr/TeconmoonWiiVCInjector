@@ -35,7 +35,8 @@ CFLAGS = [
 OH1_BSS = 0x138BB040  # start of the module's zero-filled memory, grown to hold the state of the translator
 # file name suffix and description per MODE of procon.c, in its order
 MODES = (("", "a Classic Controller"), ("-remote", "a Wii Remote held sideways"),
-         ("-nunchuk", "a Wii Remote and a Nunchuk"))
+         ("-nunchuk", "a Wii Remote and a Nunchuk"),
+         ("-upright", "a Wii Remote pointed at the screen"))
 HOOK_IN = 0x138B1736  # in the USB completion: "ldr r2,[r5,#8]; ldrb r3,[r2,#8]; cmp r3,#0xa1; beq"
 HOOK_OUT = 0x138B57D6  # in the bulk transfer of the game: "bl output_activity"
 STUBS = (0x138B6598, 0x138B6A84)  # printf and snprintf of the module

@@ -30,9 +30,11 @@ extern void fw_sync_after_write(const void *ptr, u32 len);
 #define CLASSIC 0 /* a Wii Remote with a Classic Controller */
 #define REMOTE 1  /* a Wii Remote alone, held sideways */
 #define NUNCHUK 2 /* a Wii Remote and a Nunchuk, the right stick as the pointer */
+#define UPRIGHT 3 /* a Wii Remote alone, pointed at the screen */
 #ifndef MODE
 #define MODE CLASSIC
 #endif
+#define NOEXT (MODE == REMOTE || MODE == UPRIGHT) /* nothing plugged into the remote */
 
 #define SLOTS 6 /* four controllers, a balance board and one to spare */
 #define MAGIC 0x50524f31u /* "PRO1" */
@@ -129,7 +131,7 @@ __attribute__((noinline)) static u32 memory(const struct slot *s, u32 reg, u32 a
             return 0x9a;
         return i == 9 ? 0xa3 : 0;
     }
-#if MODE == REMOTE /* no extension: register reads are refused before anything asks here */
+#if NOEXT /* no extension: register reads are refused before anything asks here */
     (void)s;
     return 0;
 #else
@@ -233,7 +235,7 @@ __attribute__((noinline)) static void translate_out(u8 *r, struct slot *s)
         }
         if (!s->pro)
             break;
-        if (reg && (MODE == REMOTE || (addr >> 16) != 0xa4))
+        if (reg && (NOEXT || (addr >> 16) != 0xa4))
             s->rd_err = 7; /* no extension, motion plus, speaker or infrared camera */
         else if ((reg ? addr & 0xff : addr) + size > 0x100)
             s->rd_err = 8;
@@ -337,7 +339,7 @@ __attribute__((noinline)) static void read_reply(u8 *r, struct slot *s)
         fw_encrypt(s->handle, r + 6, len, at & 0xff);
 }
 
-#if MODE != REMOTE
+#if !NOEXT
 /* Pro stick (12 bit) to a Classic Controller axis: center + delta * 3 / 2^shift, clamped. */
 static u32 axis(u32 raw, u32 center, u32 shift, int mid, int max)
 {
@@ -404,9 +406,12 @@ __attribute__((noinline)) static void classic_data(struct slot *s, const u8 *p, 
 static const u16 keys[16] = {0x0002, 0x0008, 0,      0x0400, 0x0800, 0x0200, 0x0100, 0,
                              0,      0,      0x0010, 0x8000, 0x1000, 0x0400, 0x0001, 0x0004};
 #else
-/* Upright: B and A are A, ZR the B trigger, X and Y shake; ZL and L are Z and C of the Nunchuk; R holds the remote upright. */
-#define SHAKE 0x0028
-static const u16 keys[16] = {0x0008, 0x0001, 0x0400, 0,      0x0800, 0,      0x0800, 0,
+/*
+ * Upright: B and A are A, Y and ZR the B trigger (run, brake), X shakes; with a Nunchuk ZL and L are its Z and C, and R holds
+ * the remote upright.
+ */
+#define SHAKE 0x0008
+static const u16 keys[16] = {0x0008, 0x0001, 0x0400, 0,      0x0800, 0x0400, 0x0800, 0,
                              0,      0,      0x0010, 0x8000, 0x1000, 0,      0x0004, 0x0002};
 #endif
 
@@ -474,11 +479,15 @@ __attribute__((noinline)) static void remote_data(struct slot *s, const u8 *p, u
         w |= 0x0200;
     if (!(p[10] & 1))
         w |= 0x0100;
+#if MODE == UPRIGHT
+    (void)c;
+#else
     c[0] = axis(raw[0], s->center[0], 5, 128, 255);
     c[1] = axis(raw[2], s->center[2], 5, 128, 255);
     c[2] = c[3] = shake ? shake : 0x80;
     c[4] = shake ? shake : 0xb3;
     c[5] = 3 ^ ((k >> 7 & 1) | (k >> 13 & 1) << 1); /* Z and C, active low */
+#endif
 #endif
     for (i = 0; i < 16; i++)
         if (k >> i & 1)
@@ -595,7 +604,7 @@ __attribute__((noinline)) static u32 translate_in(u8 *r, struct slot *s)
         return 0;
     if (r[0] == 0x20) { /* status: extension or not, plus the speaker and camera the game thinks it enabled */
         put_buttons(r, s);
-        r[3] = (r[3] & 0xf1) | (MODE == REMOTE ? 0 : 2) | s->spk << 2 | s->ir << 3;
+        r[3] = (r[3] & 0xf1) | (NOEXT ? 0 : 2) | s->spk << 2 | s->ir << 3;
     } else if (r[0] == 0x22) {
         put_buttons(r, s);
         if (r[3] == 0x11 && s->nacks) {

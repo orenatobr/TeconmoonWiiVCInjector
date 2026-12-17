@@ -15,6 +15,8 @@ public enum ProControllerMode
     SidewaysRemote,
     /// <summary>A Wii Remote with a Nunchuk, the right stick as the pointer.</summary>
     RemoteAndNunchuk,
+    /// <summary>A Wii Remote alone, pointed at the screen.</summary>
+    UprightRemote,
     /// <summary>The package is not patched.</summary>
     Off,
 }
@@ -46,6 +48,7 @@ public static class ProControllerPatch
         ProControllerMode.Classic => "fw-procon.json",
         ProControllerMode.SidewaysRemote => "fw-procon-remote.json",
         ProControllerMode.RemoteAndNunchuk => "fw-procon-nunchuk.json",
+        ProControllerMode.UprightRemote => "fw-procon-upright.json",
         _ => throw new ArgumentOutOfRangeException(nameof(mode), mode, "this mode has no patch"),
     });
 
@@ -60,6 +63,7 @@ public static class ProControllerPatch
         {
             "r" => ProControllerMode.SidewaysRemote,
             "n" => ProControllerMode.RemoteAndNunchuk,
+            "u" => ProControllerMode.UprightRemote,
             "m" => ProControllerMode.Off,
             _ => ProControllerMode.Classic,
         };

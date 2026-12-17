@@ -109,7 +109,7 @@ class PatchWup(unittest.TestCase):
     def modes(self, table: str) -> None:
         """Stands in the three patches (each writes its own byte at 100) and a controller table."""
         files = {}
-        for letter, byte in (("c", "c1"), ("r", "d2"), ("n", "e3")):
+        for letter, byte in (("c", "c1"), ("r", "d2"), ("n", "e3"), ("u", "f4")):
             files[letter] = self.root / f"{letter}.json"
             files[letter].write_text(json.dumps({"size": len(FW), "edits": [
                 {"offset": 100, "old_sha1": hashlib.sha1(FW[100:101]).hexdigest(), "new": byte}]}))
@@ -125,7 +125,7 @@ class PatchWup(unittest.TestCase):
         return patch_wup.main(["patch_wup.py", str(self.wup), "--backup", str(self.backup), *extra])
 
     def test_the_disc_id_picks_the_mode(self) -> None:
-        for table, byte in (("SMNP r\n", 0xD2), ("SMNP n\n", 0xE3), ("SMNP c\n", 0xC1), ("RMCP r\n", 0xC1)):
+        for table, byte in (("SMNP r\n", 0xD2), ("SMNP n\n", 0xE3), ("SMNP u\n", 0xF4), ("SMNP c\n", 0xC1), ("RMCP r\n", 0xC1)):
             with self.subTest(table=table):
                 self.modes(table)
                 self.assertEqual(self.auto(), 0)

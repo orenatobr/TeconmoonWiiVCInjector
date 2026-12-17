@@ -28,6 +28,7 @@ extern void fw_sync_after_write(const void *ptr, u32 len);
 
 #define SLOTS 6 /* four controllers, a balance board and one to spare */
 #define MAGIC 0x50524f31u /* "PRO1" */
+#define PROBE 2 /* slot.rd_moved: the pending read is our question, not the game's */
 
 struct slot {
     u8 used, handle, pro, enc, pro_enc, fmt, mode, leds;
@@ -194,6 +195,18 @@ __attribute__((noinline)) static void translate_out(u8 *r, struct slot *s)
         s->rd_size = size;
         s->rd_err = 0;
         s->rd_moved = s->pro;
+        /* A game's first question, which a Wii Remote refuses. It drops the controller when a later read fails, so this one is
+         * turned into "which extension is this?": the Pro is known before the reads it cannot answer. */
+        if (!reg && addr == 0x1770 && size == 1) {
+            s->rd_moved = PROBE;
+            r[1] = (r[1] & 1) | 4;
+            r[2] = 0xa4;
+            r[3] = 0;
+            r[4] = 0xfe;
+            r[5] = 0;
+            r[6] = 2;
+            break;
+        }
         if (!s->pro)
             break;
         if (reg && (addr >> 16) != 0xa4)
@@ -235,6 +248,18 @@ __attribute__((noinline)) static void read_reply(u8 *r, struct slot *s)
 
     if (!s->rd_pending)
         return;
+    if (s->rd_moved == PROBE) { /* note who answered, and give the game the refusal it expects */
+        s->rd_pending = 0;
+        if (!err && r[6] == 0x01 && r[7] == 0x20)
+            s->pro = 1;
+        if (s->pro)
+            r[1] = r[2] = 0;
+        r[3] = 8;
+        r[4] = 0x17;
+        r[5] = 0x70;
+        zero(r + 6, 16);
+        return;
+    }
     /* position of this chunk inside the request, whether the address was rewritten or not */
     pos = s->rd_moved ? off : (u16)(off - s->rd_low);
     at = s->rd_addr + pos;
@@ -242,7 +267,7 @@ __attribute__((noinline)) static void read_reply(u8 *r, struct slot *s)
     /* A Wii Remote never fails to read its own calibration; the Pro has none. This comes before the identification. */
     if (err && !s->rd_moved && !s->rd_reg && s->rd_addr + s->rd_size <= 0x100) {
         s->pro = 1;
-        if (s->rd_size > 16) { /* one reply cannot carry it: the game asks again and the retry is answered */
+        if (s->rd_size > 16) { /* one reply cannot carry it: the game drops the controller (see PROBE, which avoids this) */
             s->rd_pending = 0;
             return;
         }

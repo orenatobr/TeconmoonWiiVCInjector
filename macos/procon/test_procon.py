@@ -177,6 +177,38 @@ class Pro:
         return bytes([self.mode, 0, 0]) + b"\0" * 3
 
 
+class NoEeprom(Pro):
+    """A Pro that refuses every EEPROM read, as the one a Wii Menu drops right after it connects."""
+
+    def answer(self, out: bytes) -> list[bytes]:
+        if out[0] == 0x17 and not out[1] & 4:
+            return [bytes([0x21, 0, 0, 0x08]) + out[3:5] + bytes(16)]
+        return super().answer(out)
+
+
+class Remote(Pro):
+    """An original Wii Remote: an EEPROM below 0x1700, and registers only when an extension is plugged in."""
+
+    def __init__(self, extension: bytes | None) -> None:
+        super().__init__(extension or CLASSIC_ID)
+        self.extension = extension
+        self.eeprom = bytes(range(0x100))
+
+    def answer(self, out: bytes) -> list[bytes]:
+        if out[0] != 0x17:
+            self.received.append(out)
+            return []
+        self.received.append(out)
+        address, size = int.from_bytes(out[2:5], "big"), int.from_bytes(out[5:7], "big")
+        memory = self.registers if out[1] & 4 else self.eeprom
+        error = 7 if out[1] & 4 and self.extension is None else 8 if not out[1] & 4 and address >= 0x1700 else 0
+        if error:
+            return [bytes([0x21, 0, 0, error]) + out[3:5] + bytes(16)]
+        start = address & 0xFF
+        return [bytes([0x21, 0, 0, (min(16, start + size - at) - 1) << 4]) + at.to_bytes(2, "big")
+                + bytes(memory[at:at + min(16, start + size - at)]).ljust(16, b"\0") for at in range(start, start + size, 16)]
+
+
 class Link:
     """A game talking to one controller through the patched firmware."""
 
@@ -199,6 +231,21 @@ class Link:
             assert r[0] == 0x21 and struct.unpack_from(">H", r, 4)[0] == (first + 16 * i) & 0xFFFF, r.hex()
             data += r[6:6 + (r[3] >> 4) + 1]
         return replies[0][3] & 0x0F, first, data
+
+    def handshake(self) -> list[tuple[int, int]]:
+        """The reads a game makes as soon as a controller connects (SDK WPAD), as (error, bytes received).
+
+        The library drops the controller when any read after the first one fails.
+        """
+        out = []
+        for address, size in ((0x1770, 1), (0x002A, 56), (0x0062, 56), (0x0000, 42)):
+            err, first, data = self.read(address, size, registers=False)
+            assert first == address, hex(first)
+            out.append((err, 0 if err else len(data)))
+            if address == 0x1770:
+                self.send(bytes([0x12, 0x00, 0x30]))
+                self.send(bytes([0x11, 0x10]))
+        return out
 
     def report(self) -> bytes:
         return self.fw.to_game(self.handle, self.pro.data())
@@ -230,6 +277,24 @@ class ProController(unittest.TestCase):
     def test_the_game_sees_a_classic_controller(self) -> None:
         link = self.link()
         self.assertEqual(link.connect(), CLASSIC_ID)
+
+    def test_a_pro_survives_the_reads_a_game_makes_when_it_connects(self) -> None:
+        for name, controller in (("refuses EEPROM reads", NoEeprom()), ("answers them", Pro())):
+            with self.subTest(name):
+                if name == "answers them":
+                    self.fw = Firmware(patched_firmware())
+                link = Link(self.fw, controller)
+                # the first read fails on a Wii Remote too; the three the game cannot do without succeed
+                self.assertEqual(link.handshake(), [(8, 0), (0, 56), (0, 56), (0, 42)])
+                self.assertEqual(link.connect(), CLASSIC_ID)
+
+    def test_an_original_wii_remote_keeps_its_own_answers(self) -> None:
+        for extension in (None, CLASSIC_ID):
+            with self.subTest(extension=extension):
+                self.fw = Firmware(patched_firmware())
+                link = Link(self.fw, Remote(extension))
+                self.assertEqual(link.handshake(), [(8, 0), (0, 56), (0, 56), (0, 42)])
+                self.assertEqual(link.read(0x002A, 56, registers=False)[2], bytes(range(0x2A, 0x62)))
 
     def test_calibration_is_that_of_a_classic_controller(self) -> None:
         link = self.link()

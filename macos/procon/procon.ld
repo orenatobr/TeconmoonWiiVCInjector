@@ -19,11 +19,11 @@ MEMORY
 SECTIONS
 {
     .cal   : { *(.rodata*) } > printf_helpers
-    .main  : { *(.text.translate_out) *(.text.classic_data) *(.text.read_reply) } > printf_engine
-    .in    : { *(.text.procon_in) } > debug_strings2
-    .out   : { *(.text.procon_out_entry) *(.text.procon_out) *(.text.zero) } > printf_table
-    .small : { *(.text.memory) *(.text.translate_in) } > format_helpers
-    .rest  : { *(.text.data_report) *(.text.find) } > debug_strings
+    .main  : { *(.text.translate_out) *(.text.classic_data) *(.text.data_report) } > printf_engine
+    .in    : { *(.text.procon_in) *(.text.memory) } > debug_strings2
+    .out   : { *(.text.translate_in) } > printf_table
+    .small : { *(.text.find) *(.text.procon_out_entry) *(.text.procon_out) } > format_helpers
+    .rest  : { *(.text.read_reply) *(.text.zero) } > debug_strings
     .bss (NOLOAD) : { *(.bss*) } > state
     .stray : { *(.text*) *(.data*) } > printf_helpers
     /DISCARD/ : { *(.comment) *(.ARM.attributes) *(.ARM.exidx*) }

@@ -107,8 +107,10 @@ that shows for about a second before a game starts (FIX94/Nintendont issue 1301)
 
 ## Wii U Pro Controller in Wii games
 
-On by default for Wii games ("Wii U Pro Controller works as a Classic Controller"): the package's `code/fw.img` is patched so the game sees a synced Pro Controller as a Wii Remote with a Classic Controller. Sync it in vWii first and, if the
-game asks about the GamePad, answer No. `procon/patch_wup.py` does the same to a package built earlier and can undo it. Checked in an ARM emulator, **not yet on a console**. See [`procon/README.md`](procon/README.md).
+On by default for Wii games, as "Automatic": the package's `code/fw.img` is patched so the game sees a synced Pro Controller as
+the controller it supports (a Classic Controller, a Wii Remote held sideways, or a Wii Remote with a Nunchuk). The list lets you
+choose one or turn it off. If the game asks about the GamePad, answer No. See [`procon/README.md`](procon/README.md) for the
+button maps and what was checked.
 
 ## Cheat codes (GameCube and Wii)
 

@@ -106,10 +106,21 @@ public static class BuildEngine
             try { Exec(nfs[0], [.. nfs.Skip(1), .. Metadata.NfsArgs(o.System, iso, patch, o.LrPatch, o.Passthrough)], Path.Combine(buildDir, "content")); }
             finally { File.Delete(wiiKeyFile); }
             if (iso.StartsWith(work)) File.Delete(iso);
-            if (o.System == "wii" && o.ProController)
+            if (o.System == "wii" && o.ProController != ProControllerMode.Off)
             {
-                ProControllerPatch.Apply(Path.Combine(buildDir, "code", "fw.img"));
-                Emit("Wii U Pro Controller patched into fw.img (acts as a Classic Controller)");
+                var mode = o.ProController == ProControllerMode.Auto ? ProControllerPatch.ModeFor(gameId) : o.ProController;
+                if (mode == ProControllerMode.Off)
+                    Emit("Wii U Pro Controller not patched: the game needs MotionPlus, which the Pro Controller cannot stand in for");
+                else
+                {
+                    ProControllerPatch.Apply(Path.Combine(buildDir, "code", "fw.img"), ProControllerPatch.ShippedPath(mode));
+                    Emit($"Wii U Pro Controller patched into fw.img ({mode switch
+                    {
+                        ProControllerMode.SidewaysRemote => "acts as a Wii Remote held sideways",
+                        ProControllerMode.RemoteAndNunchuk => "acts as a Wii Remote with a Nunchuk",
+                        _ => "acts as a Classic Controller",
+                    }})");
+                }
             }
             var nfsFile = Path.Combine(buildDir, "content", "hif_000000.nfs");
             if (!File.Exists(nfsFile) || new FileInfo(nfsFile).Length == 0)

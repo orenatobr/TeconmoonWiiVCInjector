@@ -11,7 +11,7 @@ This fork adds a native **macOS (Apple Silicon) port** under [`macos/`](macos/),
 - The C2W patch is a C# port of [FIX94's c2w_patcher](https://github.com/FIX94/c2w_patcher) (MIT); on a synthetic image its output is byte identical to the original tool.
 - Wii VMC (closed source, Windows only) is replaced by an open, experimental video mode patcher with a target picker (NTSC 480i, PAL60, PAL50, 480p).
 - Settings are stored in `~/Library/Application Support/TeconMoonWiiVCInjector/settings.json` instead of the Windows registry.
-- Wii games can use a Wii U Pro Controller as a Classic Controller (a patch of the package's `fw.img`, see [`macos/procon/README.md`](macos/procon/README.md); checked in an emulator, not yet on a console).
+- Wii games can use a Wii U Pro Controller: as a Classic Controller, a sideways Wii Remote or a Wii Remote with Nunchuk, picked by the game's disc ID (a patch of the package's `fw.img`, see [`macos/procon/README.md`](macos/procon/README.md); the Classic Controller mode works on a console, the other two are only checked in an emulator).
 - Packaging: `macos/package.sh` builds a self-contained `TeconMoonWiiVCInjector.app` (bundled .NET runtime and a minimal Java runtime). Download it from the [latest release](https://github.com/orenatobr/TeconmoonWiiVCInjector/releases/latest).
 
 **Install (Apple silicon):**

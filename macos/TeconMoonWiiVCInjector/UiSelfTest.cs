@@ -225,15 +225,17 @@ E0000000 80008000 //end
                 w.PackedTitleLine1.Text ?? "");
             var o = w.GatherOptions("/tmp/out");
             T("gather options", o.System == "wii" && o.GamePath == wiiPath && o.DrcUse == "1" && o.Passthrough && !o.C2wPatch && !o.VideoModeChange && o.Title2 == null);
-            T("wii: Pro Controller patch on by default", o.ProController && w.ProController.IsEnabled);
-            w.ProController.IsChecked = false;
-            T("wii: Pro Controller patch can be left out", !w.GatherOptions("/tmp/out").ProController);
+            T("wii: Pro Controller mode automatic by default", o.ProController == ProControllerMode.Auto && w.ProController.IsEnabled);
+            w.ProController.SelectedIndex = (int)ProControllerMode.RemoteAndNunchuk;
+            T("wii: Pro Controller mode can be chosen", w.GatherOptions("/tmp/out").ProController == ProControllerMode.RemoteAndNunchuk);
+            w.ProController.SelectedIndex = (int)ProControllerMode.Off;
+            T("wii: Pro Controller patch can be left out", w.GatherOptions("/tmp/out").ProController == ProControllerMode.Off);
             w.WiiHomebrew.IsChecked = true;
-            T("homebrew: no Pro Controller patch", !w.ProController.IsEnabled && !w.GatherOptions("/tmp/out").ProController);
+            T("homebrew: no Pro Controller patch", !w.ProController.IsEnabled && w.GatherOptions("/tmp/out").ProController == ProControllerMode.Off);
             w.GCRetail.IsChecked = true;
-            T("gamecube: no Pro Controller patch (Nintendont has its own)", !w.GatherOptions("/tmp/out").ProController);
+            T("gamecube: no Pro Controller patch (Nintendont has its own)", w.GatherOptions("/tmp/out").ProController == ProControllerMode.Off);
             w.WiiRetail.IsChecked = true;
-            T("wii again: Pro Controller patch back on", w.GatherOptions("/tmp/out").ProController);
+            T("wii again: Pro Controller mode back to automatic", w.GatherOptions("/tmp/out").ProController == ProControllerMode.Auto);
             w.LoadGameFile(wiiPath).GetAwaiter().GetResult();
 
             w.GCRetail.IsChecked = true;
@@ -873,7 +875,12 @@ E0000000 80008000 //end
             T("cheats sd: an empty library copies nothing and makes no folder", CheatCodes.CopyLibraryTo(Path.Combine(tmp, "card2"), Path.Combine(tmp, "nolib")) == 0 && !Directory.Exists(Path.Combine(tmp, "card2", "codes")));
 
             // --- Pro Controller patch of fw.img (the real firmware is Nintendo's, so a made-up file stands in for it)
-            var shipped = System.Text.Json.JsonSerializer.Deserialize<ProControllerPatch.Doc>(File.ReadAllText(ProControllerPatch.ShippedPath))!;
+            var shipped = System.Text.Json.JsonSerializer.Deserialize<ProControllerPatch.Doc>(File.ReadAllText(ProControllerPatch.ShippedPath(ProControllerMode.Classic)))!;
+            foreach (var (id, mode) in new[] { ("SMNP01", ProControllerMode.SidewaysRemote), ("RMGE01", ProControllerMode.RemoteAndNunchuk), ("RMCP01", ProControllerMode.Classic),
+                         ("SOUE01", ProControllerMode.Off), ("ZZZZ99", ProControllerMode.Classic), ("", ProControllerMode.Classic) })
+                T($"pro controller: {(id == "" ? "no id" : id)} gets {mode}", ProControllerPatch.ModeFor(id) == mode, ProControllerPatch.ModeFor(id).ToString());
+            foreach (var mode in new[] { ProControllerMode.Classic, ProControllerMode.SidewaysRemote, ProControllerMode.RemoteAndNunchuk })
+                T($"pro controller: the {mode} patch ships", File.Exists(ProControllerPatch.ShippedPath(mode)));
             var spans = shipped.Edits.Select(e => (e.Offset, End: e.Offset + e.New.Length / 2)).OrderBy(x => x.Offset).ToList();
             T("pro controller: the shipped patch is for the r590 fw.img, edits inside it and apart",
                 shipped.Size == 1785497 && spans.Count > 0 && spans[^1].End <= shipped.Size && spans.Zip(spans.Skip(1)).All(p => p.First.End <= p.Second.Offset));

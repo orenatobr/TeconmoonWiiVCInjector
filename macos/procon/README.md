@@ -1,19 +1,46 @@
-# Wii U Pro Controller as a Classic Controller in Wii games
+# Wii U Pro Controller in Wii games
 
 The GameCube side already works with the Pro Controller because Nintendont has its own Bluetooth driver. A Wii game has its
 own too, inside its `main.dol`, and does not know the Pro. This patch sits below the game, in the Bluetooth module (OH1) of
 the Wii VC IOS (`code/fw.img`), so one patch serves every game.
 
-**Status: checked in an ARM emulator; not yet seen working on a console.**
+**Status:** the Classic Controller mode works on a console (Mario Kart Wii). The sideways Wii Remote and the Nunchuk modes are
+checked in an ARM emulator, not yet on a console.
+
+## Modes
+
+One firmware patch each; a package carries one. The app and `patch_wup.py` pick it from the disc ID with `wii-controls.txt`,
+made from [GameTDB](https://www.gametdb.com)'s controller lists: Classic Controller if the game supports one, else Wii Remote
+and Nunchuk if it requires the Nunchuk, else the Wii Remote alone. A game that requires MotionPlus is left unpatched (the Pro
+has no gyroscope), and a disc the table does not know gets the Classic Controller.
+
+| Pro Controller | Wii Remote held sideways | Wii Remote + Nunchuk |
+| --- | --- | --- |
+| D-pad | D-pad (turned for the sideways hold) | D-pad |
+| left stick | D-pad | Nunchuk stick |
+| right stick | tilt | pointer |
+| B | 2 | A |
+| A | A | A |
+| Y | 1 | shake |
+| X | B | shake |
+| L | B | C |
+| ZL | shake | Z |
+| R, ZR | shake | B |
+| +, -, HOME | +, -, HOME | +, -, HOME |
+| stick clicks | | left is 1, right is 2 |
+
+The pointer follows the right stick and returns to the middle when the stick is let go. Some games played sideways also aim
+with the pointer at times (Super Paper Mario, Metroid: Other M, Pokémon Battle Revolution): that part has no control in the
+sideways mode.
 
 ## Using it
 
 1. The Pro has to be in vWii's list of paired controllers. If Nintendont connects it, it was there at that moment. If it is not,
    pair it in the Wii Menu: HOME, then the red SYNC button of the Wii U and the one of the Pro.
-2. Build a Wii game with the app (the option is on by default), or run `patch_wup.py` on a package built earlier.
+2. Build a Wii game with the app (the list is on Automatic), or run `patch_wup.py` on a package built earlier.
 3. Install the package. If the game asks whether to use the GamePad, answer **No**. With GamePad emulation on, the firmware
    replaces the whole Bluetooth link and no real controller connects, Wii Remotes included.
-4. Turn the Pro Controller on with any button. The game must support the Classic Controller, as with the GamePad emulation.
+4. Turn the Pro Controller on with any button.
 
 ## What the patch does
 
@@ -42,7 +69,7 @@ a read of the extension ID, so the Pro is known before those reads, and the game
 | `0x138B1736` | every finished USB transfer goes through `procon_in` before the game gets it |
 | `0x138B57D6` | every output report of the game goes through `procon_out` |
 | `0x138B6598`, `0x138B6A84` | debug `printf` and `snprintf` return at once |
-| `0x138B654C..`, `0x138B6AD0..`, `0x138B79F4..`, `0x138B9360..`, `0x138B94B8..` | the code, over the formatting engine, its jump table and debug messages those two no longer read |
+| `0x138B654C..`, `0x138B6AD0..`, `0x138B7494..`, `0x138B79F4..`, `0x138B9360..`, `0x138B94B8..` | the code, over the formatting engine, its jump table and debug messages those two no longer read |
 | `0x138BEA00` | 224 bytes of state, after the module's BSS |
 
 The file keeps its size, so in a finished package only the content that holds `fw.img` and `title.tmd` change. In `title.tmd`
@@ -52,17 +79,20 @@ NUSspli reject a `title.tmd` where they do not match).
 ## Packages already built
 
 ```sh
-python3 patch_wup.py "/path/to/[WUP][WII] Game" ... --backup "/path/to/backup"   # patch
+python3 patch_wup.py "/path/to/[WUP][WII] Game" ... --backup "/path/to/backup"   # patch, mode by disc ID
+python3 patch_wup.py "/path/to/[WUP][WII] Game" --backup "/path/to/backup" --mode nunchuk   # or choose it
 python3 patch_wup.py "/path/to/[WUP][WII] Game" ... --restore "/path/to/backup"  # undo
 ```
 
-It needs `pycryptodome`, no keys and no other tools. The backup holds the two original files of each game, about 2 MB.
+It needs `pycryptodome`, no keys and no other tools. The backup holds the two original files of each game, about 2 MB, and a
+later run with another mode starts again from them.
 Reinstall the package on the console afterwards.
 
 ## Building and testing
 
 ```sh
-python3 build.py                     # needs arm-none-eabi-gcc and the r590 fw.img the app downloads
+python3 build.py                     # needs arm-none-eabi-gcc and the r590 fw.img the app downloads; writes the three patches
+python3 gen_controls.py wiitdb.xml   # the controller table, from https://www.gametdb.com/wiitdb.zip
 pip install unicorn pycryptodome
 python3 -m unittest test_procon test_patch_wup
 ```
@@ -78,6 +108,7 @@ decrypted with a separate implementation of the game's side (Dolphin's key table
 - How a real Pro answers the ID read before any write, and the other writes and reads of a game.
 - A game built with an older library that does not read `0x1770` first would drop the Pro at its first calibration read.
 - Stick ranges: full deflection is taken as about 1100 steps from the centre of the 12 bit axis, as in the Linux driver.
+- Whether the games accept the tilt, shake and pointer the two new modes make up.
 - A game that asks for a reporting mode before it has identified the extension, and never asks again, would get untranslated
   data. A library picks the Classic Controller format from the identification, so this is not expected.
 

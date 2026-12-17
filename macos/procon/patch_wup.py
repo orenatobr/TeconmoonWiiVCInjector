@@ -9,7 +9,7 @@ backup folder first.
 Needs python3 with pycryptodome. No keys, no other tools.
 
 Usage:
-    patch_wup.py WUP [WUP ...] --backup DIR [--patch FILE]
+    patch_wup.py WUP [WUP ...] --backup DIR [--mode auto|classic|remote|nunchuk]
     patch_wup.py WUP [WUP ...] --restore DIR
 """
 
@@ -32,7 +32,11 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "autobooter"))
 from fix_wup import TITLE_KEY, decrypt_content, iv_for, parse_fst, read_tmd  # noqa: E402
 
-DEFAULT_PATCH = HERE.parent / "TeconMoonWiiVCInjector" / "Assets" / "procon" / "fw-procon.json"
+ASSETS = HERE.parent / "TeconMoonWiiVCInjector" / "Assets" / "procon"
+# the letter of a disc in the table: what the Pro stands for there ("m", MotionPlus, has no patch)
+PATCHES = {"c": ASSETS / "fw-procon.json", "r": ASSETS / "fw-procon-remote.json", "n": ASSETS / "fw-procon-nunchuk.json"}
+MODES = {"classic": "c", "remote": "r", "nunchuk": "n"}
+TABLE = ASSETS / "wii-controls.txt"
 logger = logging.getLogger("patch_wup")
 
 
@@ -63,20 +67,35 @@ def apply_patch(fw: bytes, patch: dict) -> bytes:
     return bytes(out)
 
 
-def find_fw(wup: Path, work: Path) -> tuple[int, dict, int, int]:
-    """Where ``code/fw.img`` is: (record number in the TMD, the content, offset in it, length)."""
+def find_file(wup: Path, name: str, work: Path) -> tuple[int, dict, int, int]:
+    """Where a file of the package is: (record number in the TMD, the content, offset in it, length)."""
     contents = read_tmd(wup / "title.tmd")
     fst_content = next(c for c in contents if c["index"] == 0)
     plain = work / "fst"
     decrypt_content(wup / f"{fst_content['id']:08X}.app", fst_content, plain)
-    entries = [e for e in parse_fst(plain.read_bytes()) if e[0] == "code/fw.img"]
+    entries = [e for e in parse_fst(plain.read_bytes()) if e[0] == name]
     if len(entries) != 1:
-        raise ValueError("the package has no code/fw.img")
+        raise ValueError(f"the package has no {name}")
     _, index, offset, length = entries[0]
     record = next(i for i, c in enumerate(contents) if c["index"] == index)
     if contents[record]["type"] & 2:
-        raise ValueError("fw.img is in a content with a hash tree")
+        raise ValueError(f"{name} is in a content with a hash tree")
     return record, contents[record], offset, length
+
+
+def decrypted(path: Path, content_id: int) -> bytearray:
+    """A content of the package, decrypted."""
+    return bytearray(AES.new(TITLE_KEY, AES.MODE_CBC, iv_for(content_id)).decrypt(path.read_bytes()))
+
+
+def mode_of(wup: Path) -> str:
+    """The letter of the package's disc in the table; a disc the table does not know gets the Classic Controller."""
+    with tempfile.TemporaryDirectory() as tmp:
+        _, content, offset, _ = find_file(wup, "code/rvlt.tmd", Path(tmp))
+    plain = decrypted(wup / f"{content['id']:08X}.app", content["id"])
+    disc = plain[offset + 0x190:offset + 0x194].decode("latin1")
+    known = dict(line.split() for line in TABLE.read_text().splitlines() if line and not line.startswith("#"))
+    return known.get(disc, "c")
 
 
 def rehash_tmd(tmd: bytearray) -> None:
@@ -92,14 +111,24 @@ def rehash_tmd(tmd: bytearray) -> None:
     tmd[0x1E4:0x204] = hashlib.sha256(tmd[0x204:0xB04]).digest()
 
 
-def patched_files(wup: Path, patch: dict) -> dict[str, bytes]:
-    """The two files of the package as they must become; the package is only read."""
+def patched_files(wup: Path, patch: dict, originals: Path) -> dict[str, bytes]:
+    """The two files of the package as they must become, made from the unpatched ones in originals; nothing is written.
+
+    Raises:
+        ValueError: when the originals belong to another build of the package, or do not match its title key.
+    """
     with tempfile.TemporaryDirectory() as tmp:
-        record, content, offset, length = find_fw(wup, Path(tmp))
+        record, content, offset, length = find_file(wup, "code/fw.img", Path(tmp))
     name = f"{content['id']:08X}.app"
-    plain = bytearray(AES.new(TITLE_KEY, AES.MODE_CBC, iv_for(content["id"])).decrypt((wup / name).read_bytes()))
-    tmd = bytearray((wup / "title.tmd").read_bytes())
+    plain = decrypted(originals / name, content["id"])
+    tmd = bytearray((originals / "title.tmd").read_bytes())
     hash_at = 0xB04 + 0x30 * record + 16
+    if originals != wup:  # apart from that hash and the two SHA-256 over it, the package must be the one backed up
+        current = bytearray((wup / "title.tmd").read_bytes())
+        for field in (slice(0x1E4, 0x204), slice(0x208, 0x228), slice(hash_at, hash_at + 20)):
+            current[field] = tmd[field]
+        if current != tmd:
+            raise ValueError(f"the backup in {originals} is of another build of this package, nothing changed")
     if hashlib.sha1(plain[:content["size"]]).digest() != bytes(tmd[hash_at:hash_at + 20]):
         raise ValueError(f"{name} does not match the hash in title.tmd (another title key, or a damaged package)")
     plain[offset:offset + length] = apply_patch(bytes(plain[offset:offset + length]), patch)
@@ -120,16 +149,20 @@ def write_checked(path: Path, data: bytes) -> None:
 
 
 def patch_one(wup: Path, patch: dict, backup: Path) -> None:
-    """Backs up the two files of one package and writes the patched ones."""
-    files = patched_files(wup, patch)
+    """Writes the patched files of one package, backing its originals up the first time.
+
+    With a backup already there the originals come from it, so a package can be moved from one mode to another.
+    """
     keep = backup / wup.name
-    if keep.exists():
-        raise FileExistsError(f"{keep} exists: the backup of an earlier run is kept, nothing changed")
-    keep.mkdir(parents=True)
-    for name in files:
-        shutil.copyfile(wup / name, keep / name)
-        if (keep / name).read_bytes() != (wup / name).read_bytes():
-            raise OSError(f"the backup of {name} does not read back, nothing changed")
+    files = patched_files(wup, patch, keep if keep.exists() else wup)
+    if all((wup / name).read_bytes() == data for name, data in files.items()):
+        raise Skipped("already patched")
+    if not keep.exists():
+        keep.mkdir(parents=True)
+        for name in files:
+            shutil.copyfile(wup / name, keep / name)
+            if (keep / name).read_bytes() != (wup / name).read_bytes():
+                raise OSError(f"the backup of {name} does not read back, nothing changed")
     for name, data in files.items():
         write_checked(wup / name, data)
 
@@ -151,10 +184,11 @@ def main(argv: list[str]) -> int:
     action = parser.add_mutually_exclusive_group(required=True)
     action.add_argument("--backup", type=Path, help="patch, keeping the originals of the two changed files in DIR/<name>")
     action.add_argument("--restore", type=Path, metavar="DIR", help="put the originals kept in DIR back")
-    parser.add_argument("--patch", type=Path, default=DEFAULT_PATCH)
+    parser.add_argument("--mode", choices=("auto", *MODES), default="auto",
+                        help="what the Pro stands for; auto (default) looks the disc up in wii-controls.txt")
+    parser.add_argument("--patch", type=Path, help="a patch file to apply instead of the mode's")
     args = parser.parse_args(argv[1:])
     logging.basicConfig(level=logging.INFO, format="%(message)s")
-    patch = json.loads(args.patch.read_text())
 
     failed = 0
     for wup in args.wups:
@@ -163,8 +197,11 @@ def main(argv: list[str]) -> int:
                 restore_one(wup, args.restore)
                 logger.info("restored: %s", wup.name)
             else:
-                patch_one(wup, patch, args.backup)
-                logger.info("patched: %s", wup.name)
+                mode = "" if args.patch else mode_of(wup) if args.mode == "auto" else MODES[args.mode]
+                if mode == "m":
+                    raise Skipped("the game needs MotionPlus, which a Pro Controller cannot stand in for")
+                patch_one(wup, json.loads((args.patch or PATCHES[mode]).read_text()), args.backup)
+                logger.info("patched: %s%s", wup.name, "".join(f" ({k})" for k, v in MODES.items() if v == mode))
         except Skipped as why:
             logger.warning("left alone: %s (%s)", wup.name, why)
         except Exception:

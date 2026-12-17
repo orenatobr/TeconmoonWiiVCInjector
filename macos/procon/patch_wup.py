@@ -3,7 +3,7 @@
 
 ``code/fw.img`` sits alone in one content of the package, which has no hash tree, and the patch keeps its size. So only two
 files change: that ``.app`` (decrypted with NUSPacker's public default title key, patched, encrypted again) and ``title.tmd``
-(the SHA-1 of that content). The game, the ticket and every other file stay as they were. The two originals are copied to the
+(the SHA-1 of that content, and the SHA-256 over the content records when the package has them). The game, the ticket and every other file stay as they were. The two originals are copied to the
 backup folder first.
 
 Needs python3 with pycryptodome. No keys, no other tools.
@@ -21,6 +21,7 @@ import json
 import logging
 import os
 import shutil
+import struct
 import sys
 import tempfile
 from pathlib import Path
@@ -78,6 +79,19 @@ def find_fw(wup: Path, work: Path) -> tuple[int, dict, int, int]:
     return record, contents[record], offset, length
 
 
+def rehash_tmd(tmd: bytearray) -> None:
+    """Redoes the two SHA-256 an installer checks after a content hash changed.
+
+    The info record at 0x204 holds the hash of the content records, and the header at 0x1E4 the hash of the info records.
+    A package built by the app keeps both zero, which installers accept, and zero they stay.
+    """
+    if not any(tmd[0x1E4:0x204]):
+        return
+    first, count = struct.unpack_from(">HH", tmd, 0x204)
+    tmd[0x208:0x228] = hashlib.sha256(tmd[0xB04 + 0x30 * first:0xB04 + 0x30 * (first + count)]).digest()
+    tmd[0x1E4:0x204] = hashlib.sha256(tmd[0x204:0xB04]).digest()
+
+
 def patched_files(wup: Path, patch: dict) -> dict[str, bytes]:
     """The two files of the package as they must become; the package is only read."""
     with tempfile.TemporaryDirectory() as tmp:
@@ -90,6 +104,7 @@ def patched_files(wup: Path, patch: dict) -> dict[str, bytes]:
         raise ValueError(f"{name} does not match the hash in title.tmd (another title key, or a damaged package)")
     plain[offset:offset + length] = apply_patch(bytes(plain[offset:offset + length]), patch)
     tmd[hash_at:hash_at + 20] = hashlib.sha1(plain[:content["size"]]).digest()
+    rehash_tmd(tmd)
     encrypted = AES.new(TITLE_KEY, AES.MODE_CBC, iv_for(content["id"])).encrypt(bytes(plain))
     return {name: encrypted, "title.tmd": bytes(tmd)}
 

@@ -40,7 +40,9 @@ Remote does). Wii Remotes and their extensions pass through byte for byte. Rumbl
 | `0x138B654C..`, `0x138B6AD0..`, `0x138B79F4..`, `0x138B9360..`, `0x138B94B8..` | the code, over the formatting engine, its jump table and debug messages those two no longer read |
 | `0x138BEA00` | 152 bytes of state, after the module's BSS |
 
-The file keeps its size, so in a finished package only the content that holds `fw.img` and `title.tmd` change.
+The file keeps its size, so in a finished package only the content that holds `fw.img` and `title.tmd` change. In `title.tmd`
+the hash of that content changes, and with it the two SHA-256 over the records when the package has them (installers such as
+NUSspli reject a `title.tmd` where they do not match).
 
 ## Packages already built
 

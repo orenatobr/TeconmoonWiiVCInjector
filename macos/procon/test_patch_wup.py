@@ -79,6 +79,22 @@ class PatchWup(unittest.TestCase):
         self.assertEqual(now["title.tmd"][0xB04 + 0x30 + 16:0xB04 + 0x30 + 36], hashlib.sha1(plain).digest())
         self.assertEqual((self.backup / self.wup.name / "title.tmd").read_bytes(), self.original["title.tmd"])
 
+    def test_the_tmd_hashes_an_installer_checks_follow_the_new_content_hash(self) -> None:
+        tmd = bytearray(self.original["title.tmd"])
+        struct.pack_into(">HH", tmd, 0x204, 0, 2)  # one info record: both contents
+        tmd[0x208:0x228] = hashlib.sha256(tmd[0xB04:]).digest()
+        tmd[0x1E4:0x204] = hashlib.sha256(tmd[0x204:0xB04]).digest()
+        (self.wup / "title.tmd").write_bytes(tmd)
+        self.assertEqual(self.run_tool("--backup", str(self.backup)), 0)
+        now = (self.wup / "title.tmd").read_bytes()
+        self.assertEqual(now[0x208:0x228], hashlib.sha256(now[0xB04:]).digest())
+        self.assertEqual(now[0x1E4:0x204], hashlib.sha256(now[0x204:0xB04]).digest())
+
+    def test_tmd_hashes_the_app_left_zero_stay_zero(self) -> None:
+        self.run_tool("--backup", str(self.backup))
+        now = (self.wup / "title.tmd").read_bytes()
+        self.assertEqual(now[0x1E4:0x204] + now[0x208:0x228], bytes(0x40))
+
     def test_restore(self) -> None:
         self.run_tool("--backup", str(self.backup))
         self.assertEqual(self.run_tool("--restore", str(self.backup)), 0)

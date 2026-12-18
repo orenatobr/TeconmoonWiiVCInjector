@@ -61,8 +61,9 @@ held, the right stick tilts the remote instead of leaving it still (the Star Bal
 - There is no gyroscope in a Pro, so the right stick stands in for how the remote turns. The firmware keeps a remote that
   follows the stick through a filter (quick going out, four times slower coming back, so a flick is one swing and not two),
   and everything comes from where that remote points, so the sensors agree as they do on a real remote: the pointer (camera
-  dots), the gyroscopes (how far it turned in each report, 15 counts a pixel, yaw going down to the right and pitch going up
-  upwards, as in Dolphin's MotionPlus) and gravity (up and down tilt the accelerometer; sideways does not, as a turn about the
+  dots), the gyroscopes (how far it turned in each report, 24 counts a pixel, yaw going down to the right and pitch going up
+  upwards, as in Dolphin's MotionPlus) and gravity (up and down tilt the accelerometer, whose long axis reads less when the remote points up: KPAD's z is the accelerometer's y, and
+  positive is towards the player; sideways does not, as a turn about the
   vertical is invisible to it). The test integrates the gyroscopes and compares them with the pointer at every report. The
   noise of a resting stick (24 camera pixels of dead zone) is not a movement. Sideways the pointer goes one and a half times
   as far as the stick, to reach the edges of the screen.

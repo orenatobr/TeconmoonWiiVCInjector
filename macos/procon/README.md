@@ -23,7 +23,7 @@ A game that requires MotionPlus is left unpatched (the Pro has no gyroscope). `w
 database gets wrong: Wario Land: Shake It! has no Nunchuk support, and Punch-Out!! punches with the Nunchuk by shaking each
 hand, which buttons do poorly, so both stay sideways.
 
-With a Nunchuk (or pointed at the screen) the layout is: A is A, B is B, ZR is B and ZL is A as well, Y shakes (spin, attack),
+With a Nunchuk (or pointed at the screen) the layout is: A is A, B is B, ZL is B and ZR is A as well, Y shakes (spin, attack),
 L is 1, R is the Z of the Nunchuk and X its C. The stick clicks have the rest: the right one is 2 and, while the left one is
 held, the right stick tilts the remote instead of leaving it still (the Star Ball of Super Mario Galaxy rolls by tilting).
 
@@ -41,9 +41,9 @@ held, the right stick tilts the remote instead of leaving it still (the Star Bal
 | Y | 1 | shake |
 | X | B | C |
 | L | B | 1 |
-| ZL | shake | A |
+| ZL | shake | B |
 | R | shake | Z |
-| ZR | shake | B |
+| ZR | shake | A |
 | +, -, HOME | +, -, HOME | +, -, HOME |
 | stick clicks | right is A | right: 2, left: held to tilt the remote with the right stick |
 

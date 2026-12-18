@@ -410,11 +410,11 @@ static const u16 keys[16] = {0x0002, 0x0008, 0,      0x0400, 0x0800, 0x0200, 0x0
                              0,      0,      0x0010, 0x8000, 0x1000, 0x0400, 0x0001, 0x0004};
 #else
 /*
- * A is A, B is B, ZR is B and ZL is A as well; Y shakes and L is 1; with a Nunchuk R is its Z and X its C. The two stick clicks
+ * A is A, B is B, ZL is B and ZR is A as well; Y shakes and L is 1; with a Nunchuk R is its Z and X its C. The two stick clicks
  * have the rest: the right one is 2 and the left one lets the right stick tilt the remote.
  */
 #define SHAKE 0x0020
-static const u16 keys[16] = {0x0008, 0x0001, 0x0400, 0,      0x0800, 0,      0x0400, 0x0800,
+static const u16 keys[16] = {0x0008, 0x0001, 0x0800, 0,      0x0800, 0,      0x0400, 0x0400,
                              0,      0,      0x0010, 0x8000, 0x1000, 0x0200, 0x0004, 0x0002};
 #endif
 

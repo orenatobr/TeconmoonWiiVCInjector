@@ -3023,9 +3023,9 @@ SF5E n
 SF5J n
 SF5P n
 SF7E r
-SF8E n
-SF8J n
-SF8P n
+SF8E f
+SF8J f
+SF8P f
 SFAE n
 SFAJ n
 SFBE n

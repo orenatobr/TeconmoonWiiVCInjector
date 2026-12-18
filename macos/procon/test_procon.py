@@ -40,6 +40,7 @@ REMOTE_PATCH = PATCH.with_name("fw-procon-remote.json")
 NUNCHUK_PATCH = PATCH.with_name("fw-procon-nunchuk.json")
 NUNCHUK_ID = bytes.fromhex("0000a4200000")
 UPRIGHT_PATCH = PATCH.with_name("fw-procon-upright.json")
+NOAIM_PATCH = PATCH.with_name("fw-procon-nunchuk-noaim.json")
 
 
 def patched_firmware(patch: Path = PATCH) -> bytes:
@@ -296,7 +297,7 @@ class ProController(unittest.TestCase):
                 self.assertEqual(link.connect(), CLASSIC_ID)
 
     def test_an_original_wii_remote_keeps_its_own_answers(self) -> None:
-        for patch, extension in ((p, e) for p in (PATCH, REMOTE_PATCH, NUNCHUK_PATCH, UPRIGHT_PATCH) for e in (None, CLASSIC_ID)):
+        for patch, extension in ((p, e) for p in (PATCH, REMOTE_PATCH, NUNCHUK_PATCH, UPRIGHT_PATCH, NOAIM_PATCH) for e in (None, CLASSIC_ID)):
             with self.subTest(patch=patch.name, extension=extension):
                 self.fw = Firmware(patched_firmware(patch))
                 link = Link(self.fw, Remote(extension))
@@ -767,7 +768,7 @@ class RemoteAndNunchuk(unittest.TestCase):
         self.assertEqual(tuple(self.state(sticks=(1100, 0, -1100, 0))[16:18]), (231, 24))
 
     def test_the_buttons(self) -> None:
-        for pro, wii in (("a", "a"), ("b", "b"), ("zl", "a"), ("zr", "b"), ("y", "two"), ("l", "one"), ("plus", "plus"),
+        for pro, wii in (("a", "a"), ("b", "b"), ("zl", "a"), ("zr", "b"), ("l", "one"), ("plus", "plus"),
                          ("minus", "minus"), ("home", "home"), ("up", "up"), ("down", "down"), ("left", "left"),
                          ("right", "right")):
             with self.subTest(pro):
@@ -777,18 +778,19 @@ class RemoteAndNunchuk(unittest.TestCase):
             with self.subTest(name):
                 r = self.state(PRO[name])
                 self.assertEqual((r[1] | r[2] << 8, r[21]), (0, c5))
-        for click in (1, 2, 3):  # the stick clicks press no button of the remote
-            self.assertEqual(self.state(clicks=click)[1:3], b"\x00\x00")
+        self.assertEqual(self.state(clicks=1)[1] | self.state(clicks=1)[2] << 8, WII["two"], "the right stick click is 2")
+        self.assertEqual(self.state(clicks=2)[1:3], b"\x00\x00", "the left stick click holds the remote upright, no button")
+        self.assertEqual(self.state(PRO["y"])[1:3], b"\x00\x00", "Y only shakes")
         self.assertEqual(self.state(PRO["x"])[1:3], b"\x00\x00", "X is only the C of the Nunchuk")
 
-    def test_the_right_stick_click_shakes_both_remote_and_nunchuk(self) -> None:
-        reports = [self.state(clicks=1) for _ in range(120)]
+    def test_y_shakes_both_remote_and_nunchuk(self) -> None:
+        reports = [self.state(PRO["y"]) for _ in range(120)]
         for start in (3, 18):  # the accelerometer of the remote, then of the Nunchuk
             self.assertGreaterEqual(game_shakes([tuple(r[start:start + 3]) for r in reports], 100), 3)
 
-    def test_the_right_stick_click_spins_in_super_mario_galaxy(self) -> None:
+    def test_y_spins_in_super_mario_galaxy(self) -> None:
         """With the remote or the Nunchuk (1 g is 51 counts there), at once and again while the button stays down."""
-        reports = [self.state(clicks=1) for _ in range(500)]
+        reports = [self.state(PRO["y"]) for _ in range(500)]
         for start, one_g in ((3, 26), (18, 51)):
             readings = [tuple(r[start:start + 3]) for r in reports]
             for hz in (60, 100, 150, 200):
@@ -859,7 +861,7 @@ class PointedRemote(unittest.TestCase):
     def test_no_extension_and_the_d_pad_as_it_is(self) -> None:
         self.assertEqual(self.link.send(bytes([0x15, 0x00]))[0][3] & 0x02, 0)
         self.assertEqual(self.link.read(0xA400FA, 6)[0], 7)
-        for pro, wii in (("up", "up"), ("left", "left"), ("a", "a"), ("b", "b"), ("zl", "a"), ("y", "two"), ("l", "one"), ("zr", "b"),
+        for pro, wii in (("up", "up"), ("left", "left"), ("a", "a"), ("b", "b"), ("zl", "a"), ("l", "one"), ("zr", "b"),
                          ("plus", "plus")):
             with self.subTest(pro):
                 r = self.read(PRO[pro])
@@ -874,13 +876,33 @@ class PointedRemote(unittest.TestCase):
 
 
 @unittest.skipUnless(Uc and FW.is_file(), "needs unicorn and the r590 fw.img")
+class NunchukWithoutAiming(unittest.TestCase):
+    """The Nunchuk patch for a game that does not turn on the aiming mode of KPAD: the middle of the screen is the camera's."""
+
+    def test_the_pointer_rests_in_the_middle_of_the_camera_and_aims_up_with_a_smaller_y(self) -> None:
+        link = Link(Firmware(patched_firmware(NOAIM_PATCH)), Pro())
+        link.handshake()
+        link.connect()
+        link.send(bytes([0x12, 0x00, 0x37]))
+        for command in (0x13, 0x1A):
+            link.send(bytes([command, 0x06]))
+        link.report()
+        link.pro.sticks = [0x800] * 4
+        self.assertEqual(basic_dots(link.report()[6:16]), [(445, 384), (579, 384)])
+        link.pro.sticks = [0x800, 0x800, 0x800, 0x800 + 1100]
+        self.assertEqual(basic_dots(link.report()[6:16]), [(445, 109), (579, 109)])
+        link.pro.buttons = 0xFFFF & ~PRO["a"]
+        self.assertEqual(link.report()[1:3], b"\x00\x08", "the buttons are those of the Nunchuk patch")
+
+
+@unittest.skipUnless(Uc and FW.is_file(), "needs unicorn and the r590 fw.img")
 class Rumble(unittest.TestCase):
     """The motor bit of every output report must reach the Pro, whatever the report is rewritten into."""
 
     def test_the_motor_bit_survives_in_every_mode(self) -> None:
         reports = (bytes([0x10, 1]), bytes([0x11, 0x11]), bytes([0x12, 1, 0x34]), bytes([0x13, 5]), bytes([0x14, 5]),
                    bytes([0x15, 1]), bytes([0x16, 5, 0xA4, 0, 0xF0, 1, 0x55]) + bytes(15), bytes([0x17, 5, 0xA4, 0, 0xFA, 0, 6]))
-        for patch in (PATCH, REMOTE_PATCH, NUNCHUK_PATCH, UPRIGHT_PATCH):
+        for patch in (PATCH, REMOTE_PATCH, NUNCHUK_PATCH, UPRIGHT_PATCH, NOAIM_PATCH):
             fw = Firmware(patched_firmware(patch))
             Link(fw, Pro()).handshake()
             for r in reports:

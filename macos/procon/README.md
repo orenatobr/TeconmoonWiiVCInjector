@@ -23,8 +23,8 @@ A game that requires MotionPlus is left unpatched (the Pro has no gyroscope). `w
 database gets wrong: Wario Land: Shake It! has no Nunchuk support, and Punch-Out!! punches with the Nunchuk by shaking each
 hand, which buttons do poorly, so both stay sideways.
 
-With a Nunchuk (or pointed at the screen) the layout is: A is A, B is B, ZR is B and ZL is A as well, Y is 2, L is 1, R is the
-Z of the Nunchuk and X its C. The stick clicks have the rest: the right one shakes (spin, attack) and the left one holds the
+With a Nunchuk (or pointed at the screen) the layout is: A is A, B is B, ZR is B and ZL is A as well, Y shakes (spin, attack),
+L is 1, R is the Z of the Nunchuk and X its C. The stick clicks have the rest: the right one is 2 and the left one holds the
 remote upright to roll by tilting.
 
 | Pro Controller | Wii Remote held sideways | Wii Remote + Nunchuk |
@@ -34,14 +34,14 @@ remote upright to roll by tilting.
 | right stick | tilt and pointer | pointer and tilt |
 | B | 2 | B |
 | A | A | A |
-| Y | 1 | 2 |
+| Y | 1 | shake |
 | X | B | C |
 | L | B | 1 |
 | ZL | shake | A |
 | R | shake | Z |
 | ZR | shake | B |
 | +, -, HOME | +, -, HOME | +, -, HOME |
-| stick clicks | right is A | right: shake, left: remote held upright (tilt to roll) |
+| stick clicks | right is A | right: 2, left: remote held upright (tilt to roll) |
 
 **Motion**, as the games read it:
 
@@ -50,7 +50,7 @@ remote upright to roll by tilting.
 - The right stick leans the remote; the pull stays 1 g, so games can read an angle. Sideways, left and right is the steering
   wheel turn (-90 to +90 degrees, the remote controlled door of New Super Mario Bros. Wii opens at +45).
 - Sideways, the pointer shows only while the right stick is pushed, because Metroid: Other M changes its view when the remote
-  is aimed at the screen; the right stick click presses A there. With the Nunchuk the pointer is always on the screen, resting in the middle. The game's WPAD turns the y of the camera into 767 - y, and KPAD's aiming mode with the sensor bar at the bottom (BT.BAR is 0 in the SYSCONF of the console) puts the middle of the screen 0.2 of the picture height down, so the resting dots are at y 281 and aiming up makes y smaller. With the bar set to top the cursor would rest high (it should be 486).
+  is aimed at the screen; the right stick click presses A there. With the Nunchuk the pointer is always on the screen, resting in the middle. The game's WPAD turns the y of the camera into 767 - y, and KPAD's aiming mode with the sensor bar at the bottom (BT.BAR is 0 in the SYSCONF of the console) puts the middle of the screen 0.2 of the picture height down, so the resting dots are at y 281 and aiming up makes y smaller. With the bar set to top the cursor would rest high (it should be 486). A game that does not turn on the aiming mode (Donkey Kong Country Returns) has the middle of the screen at the middle of the camera, y 384: it gets the fifth patch, `fw-procon-nunchuk-noaim.json` (letter `f` in the table, `--mode nunchuk-noaim`), picked by `wii-controls-overrides.txt`.
 - A Pro Controller has no gyroscope and no accelerometer: nothing here follows how it is held.
 
 ## Using it

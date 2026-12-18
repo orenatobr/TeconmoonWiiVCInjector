@@ -10,7 +10,8 @@ has to stand for, the first that applies, so that games rumble wherever they can
     c  Classic Controller: only a game that takes no Wii Remote
 
 wii-controls-overrides.txt has the last word, for what the database gets wrong or cannot say (a game played with the remote
-pointed at the screen is "u").
+pointed at the screen is "u", and a Nunchuk game whose pointer must rest in the middle of the camera, because it does not
+turn on KPAD's aiming mode, is "f").
 
 Usage:
     gen_controls.py wiitdb.xml [--out FILE]

@@ -33,10 +33,12 @@ CFLAGS = [
 ]
 
 OH1_BSS = 0x138BB040  # start of the module's zero-filled memory, grown to hold the state of the translator
-# file name suffix and description per MODE of procon.c, in its order
-MODES = (("", "a Classic Controller"), ("-remote", "a Wii Remote held sideways"),
-         ("-nunchuk", "a Wii Remote and a Nunchuk"),
-         ("-upright", "a Wii Remote pointed at the screen"))
+# file name suffix, description, MODE of procon.c and extra defines of each patch
+MODES = (("", "a Classic Controller", 0, ()), ("-remote", "a Wii Remote held sideways", 1, ()),
+         ("-nunchuk", "a Wii Remote and a Nunchuk", 2, ()),
+         ("-upright", "a Wii Remote pointed at the screen", 3, ()),
+         # a game that does not turn on KPAD's aiming mode has the middle of the screen at the middle of the camera
+         ("-nunchuk-noaim", "a Wii Remote and a Nunchuk, pointer centred for a game without aiming mode", 2, ("-DREST_Y=384",)))
 HOOK_IN = 0x138B1736  # in the USB completion: "ldr r2,[r5,#8]; ldrb r3,[r2,#8]; cmp r3,#0xa1; beq"
 HOOK_OUT = 0x138B57D6  # in the bulk transfer of the game: "bl output_activity"
 STUBS = (0x138B6598, 0x138B6A84)  # printf and snprintf of the module
@@ -80,7 +82,7 @@ def thumb_bl(at: int, target: int) -> bytes:
     return struct.pack(">HH", 0xF000 | (delta >> 12) & 0x7FF, 0xF800 | (delta >> 1) & 0x7FF)
 
 
-def compile_translator(work: Path, mode: int = 0) -> tuple[list[tuple[int, bytes]], dict[str, int], int]:
+def compile_translator(work: Path, mode: int = 0, defines: tuple[str, ...] = ()) -> tuple[list[tuple[int, bytes]], dict[str, int], int]:
     """Compiles and links the translator for one mode (see MODE in procon.c).
 
     Returns:
@@ -89,7 +91,7 @@ def compile_translator(work: Path, mode: int = 0) -> tuple[list[tuple[int, bytes
     objects = []
     for source in ("procon.c", "fw.s"):
         obj = work / (source + ".o")
-        subprocess.run(["arm-none-eabi-gcc", *CFLAGS, f"-DMODE={mode}", "-c", str(HERE / source), "-o", str(obj)], check=True)
+        subprocess.run(["arm-none-eabi-gcc", *CFLAGS, f"-DMODE={mode}", *defines, "-c", str(HERE / source), "-o", str(obj)], check=True)
         objects.append(str(obj))
     linked = work / "procon.elf"
     subprocess.run(["arm-none-eabi-ld", "-EB", "-T", str(HERE / "procon.ld"), *objects, "-o", str(linked)], check=True)
@@ -144,9 +146,9 @@ def main(argv: list[str]) -> int:
     if hashlib.md5(fw).hexdigest() != BASE_MD5:
         logger.error("%s is not the r590 fw.img this patch is made for", args.fw)
         return 1
-    for mode, (suffix, what) in enumerate(MODES):
+    for suffix, what, mode, defines in MODES:
         with tempfile.TemporaryDirectory() as tmp:
-            sections, symbols, bss_end = compile_translator(Path(tmp), mode)
+            sections, symbols, bss_end = compile_translator(Path(tmp), mode, defines)
         doc = {
             "what": f"Wii U Pro Controller as {what} (macos/procon)",
             "size": len(fw),

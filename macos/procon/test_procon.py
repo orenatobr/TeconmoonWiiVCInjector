@@ -768,7 +768,7 @@ class RemoteAndNunchuk(unittest.TestCase):
         self.assertEqual(tuple(self.state(sticks=(1100, 0, -1100, 0))[16:18]), (231, 24))
 
     def test_the_buttons(self) -> None:
-        for pro, wii in (("a", "a"), ("b", "b"), ("zl", "a"), ("zr", "b"), ("l", "one"), ("plus", "plus"),
+        for pro, wii in (("a", "a"), ("b", "b"), ("zl", "b"), ("zr", "a"), ("l", "one"), ("plus", "plus"),
                          ("minus", "minus"), ("home", "home"), ("up", "up"), ("down", "down"), ("left", "left"),
                          ("right", "right")):
             with self.subTest(pro):
@@ -867,7 +867,7 @@ class PointedRemote(unittest.TestCase):
     def test_no_extension_and_the_d_pad_as_it_is(self) -> None:
         self.assertEqual(self.link.send(bytes([0x15, 0x00]))[0][3] & 0x02, 0)
         self.assertEqual(self.link.read(0xA400FA, 6)[0], 7)
-        for pro, wii in (("up", "up"), ("left", "left"), ("a", "a"), ("b", "b"), ("zl", "a"), ("l", "one"), ("zr", "b"),
+        for pro, wii in (("up", "up"), ("left", "left"), ("a", "a"), ("b", "b"), ("zl", "b"), ("l", "one"), ("zr", "a"),
                          ("plus", "plus")):
             with self.subTest(pro):
                 r = self.read(PRO[pro])

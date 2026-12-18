@@ -23,12 +23,12 @@ SYSTEM = "#38bdf8"  # camera view, pause, HOME
 STICK = "#4ade80"  # the sticks
 # side ("l", "r" or "t", "b" for the top and bottom middle), centre y (or x), title, what it does, colour, where the line ends
 BOXES = (
-    ("l", 130, "ZL = A", "Jump, select, confirm", BUTTON, (546, 184)),
+    ("l", 130, "ZL = B", "Shoot Star Bit, cancel", BUTTON, (546, 184)),
     ("l", 215, "L = 1", "Wii Remote button 1", BUTTON, (556, 210)),
     ("l", 330, "Left stick = Nunchuk stick", "Move", STICK, (608, 338)),
     ("l", 430, "Hold L3 (left stick click)", "Right stick tilts the remote", STICK, (622, 372)),
     ("l", 535, "D-pad = D-pad", "Change camera view, select options", SYSTEM, (680, 478)),
-    ("r", 135, "ZR = B", "Shoot Star Bit, cancel", BUTTON, (1056, 184)),
+    ("r", 135, "ZR = A", "Jump, select, confirm", BUTTON, (1056, 184)),
     ("r", 215, "R = Z (Nunchuk)", "Crouch, dive", BUTTON, (1046, 210)),
     ("r", 300, "X = C (Nunchuk)", "Camera reset", BUTTON, (972, 300)),
     ("r", 380, "A = A", "Jump, select, speak, read, swim", BUTTON, (1012, 344)),

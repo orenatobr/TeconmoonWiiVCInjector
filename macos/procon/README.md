@@ -58,25 +58,27 @@ held, the right stick tilts the remote instead of leaving it still (the Star Bal
   and comes back (two status reports), the identifier at 0xA400FA becomes `00 00 A4 20 <mode> 05`, the game waits for the
   challenge (x, then y0 or y1; the constants are in `mp_const.h`, made by `gen_mp.py`, and the test checks their algebra),
   and the reports carry the gyroscopes, with the Nunchuk in every other one in mode 5.
-- There is no gyroscope in a Pro, so the right stick stands in for how the remote turns. The firmware keeps a remote that
-  follows the stick through a filter (quick going out, four times slower coming back, so a flick is one swing and not two),
-  and everything comes from where that remote points, so the sensors agree as they do on a real remote: the pointer (camera
-  dots), the gyroscopes (how far it turned in each report, 24 counts a pixel, yaw going down to the right and pitch going up
-  upwards, as in Dolphin's MotionPlus) and gravity (up and down tilt the accelerometer, whose long axis reads less when the remote points up: KPAD's z is the accelerometer's y, and
-  positive is towards the player; sideways does not, as a turn about the
-  vertical is invisible to it). The test integrates the gyroscopes and compares them with the pointer at every report. The
-  noise of a resting stick (24 camera pixels of dead zone) is not a movement. Sideways the pointer goes one and a half times
-  as far as the stick, to reach the edges of the screen.
+- There is no gyroscope in a Pro, so the right stick stands in for how the remote turns, and it has to agree with what the game
+  does with the sensors. Skyward Sword draws its cursor from the angle of the MotionPlus orientation (a full screen is 25.3
+  degrees, 0x1200 in `d_pad.cpp`), the SDK's KMPLS integrates the gyroscopes, pulls the yaw to the camera while two dots are
+  valid (a dot 512 camera pixels from the middle is 21 degrees: 0.0429 degrees a pixel) and the pitch to gravity (the 2009 SDK
+  is `robojumper/sdk_2009-12-11`). The firmware therefore keeps a remote that follows the stick through a filter (quick going
+  out, four times slower coming back, so a flick is one swing and not two; a dead zone of 24 pixels for the noise of a resting
+  stick) and sends one angle to every sensor: the dots (only while inside the frame the SDK accepts, up to 410 pixels sideways
+  and 250 up or down), the gyroscopes (how far it turned in each report, 20 counts a pixel; to the right the yaw reading goes
+  down and up the pitch reading goes up, as in Dolphin's MotionPlus) and gravity (the long axis of the accelerometer reads less
+  when the remote points up: KPAD's z is the accelerometer's y, positive towards the player; 26 sin(angle) counts, in quarters
+  of a count that alternate, since a count is 2.2 degrees). A full stick is 600 pixels sideways and 580 up or down (25 degrees):
+  past 410 and 250 pixels there is no dot, the SDK keeps the orientation the gyroscopes give, and that is how the cursor reaches
+  the edges. The test integrates the gyroscopes and compares them with the dots at every report, and past the frame.
 - **Tuning panel, with the game running.** The firmware of the Bluetooth chip can neither write a file nor reach the network, so
   there is no log to read; the numbers that cannot be known from the source can be changed live instead. Hold **L, R, ZL and ZR**
-  together (the game gets no button while you do) and press: **X** to choose how far the pointer goes sideways, **Y** the gain of
-  the yaw gyroscope, **A** the gain of the pitch gyroscope, **B** how far the pointer goes up and down; then **D-pad up** raises
-  the chosen number by a step, **down** lowers it (eight steps down, seven up), **left** puts all of them back. The steps are
-  from the usual values (sideways reach 1.5 times, 24 and 24 counts a pixel, vertical reach 1): sideways 1/8 of the stick a step,
-  the gains 3 counts a step, vertically 1/8 a step. They live until the console is turned off: count the presses and tell me what
+  together (the game gets no button while you do) and press: **X** to choose how far the pointer goes sideways, **A** the gain of
+  the pitch gyroscope, **Y** the gain of the yaw gyroscope, **B** how far the pointer goes up and down; then **D-pad up** raises
+  the chosen number by a step, **down** lowers it (eight steps down, seven up). The steps are from the usual values (sideways
+  reach 35/16 of the stick in pixels, 20 and 20 counts a pixel, vertical reach 34/16): a step is 1/16 for the reaches and 3
+  counts for the gains. They live until the console is turned off: count the presses and tell me what
   felt right, and they become the new values. Y does not shake in this patch (the game does not use it).
-- The accelerometer has few steps (a count is about ten pixels of the pointer), so up and down are sent in quarters of a count
-  that alternate; and the dots stop 250 pixels above the middle, because the SDK drops dots above y 27 and sideways beyond 410.
 - It does not make Skyward Sword play like it does with a remote. The sword follows a flick of the stick, and the axes and the
   strength of the swing were only checked against Dolphin's description of the device, not on a console.
 

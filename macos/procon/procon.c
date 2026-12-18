@@ -159,8 +159,6 @@ __attribute__((noinline)) static void mp_write(struct slot *s, u32 addr, u32 v)
         s->mp = v;
         s->enc = 0; /* it starts plain: the game's key was for the Nunchuk */
         s->mp_ph = 1;
-        s->mp_cs = 0;
-        s->mp_f = 0;
         s->mp_pos[0] = s->mp_pos[1] = s->mp_d[0] = s->mp_d[1] = 0;
     } else if (s->mp && (addr == 0xa400f0 || (addr == 0xa400fe && !v))) {
         s->mp = 0;
@@ -525,6 +523,9 @@ static int lean(u32 raw, u32 center)
  * The accelerometer of the Wii Remote (3 bytes) as the right stick tilts it. What gravity does not lean sideways stays on the
  * third axis, so the pull is always 1 g and a game can read an angle from it.
  */
+#if MODE == MOTIONPLUS
+__attribute__((section(".text.mp_tilt")))
+#endif
 __attribute__((noinline)) static void tilt(const struct slot *s, const u32 *raw, u32 upright, u8 *a)
 {
     int tx = lean(raw[1], s->center[1]), ty = lean(raw[3], s->center[3]), up;
@@ -532,8 +533,9 @@ __attribute__((noinline)) static void tilt(const struct slot *s, const u32 *raw,
 #if MODE == MOTIONPLUS
     if (s->mp) { /* the stick sideways turns the remote about the vertical, which the gyroscope sees and gravity does not */
         tx = 0;
-        /* up and down tilts it, as far as the pointer goes, in quarters of a count that alternate: the accelerometer has few steps */
-        ty = s->mp_pos[1] * 3 >> 3;
+        /* up and down tilts it by the same angle as the pointer (0.0429 degrees a pixel: a count of 1 g is 26 sin(angle)), in quarters
+         * of a count that alternate, since a count is 2.2 degrees */
+        ty = s->mp_pos[1] * 5 >> 6;
         ty = (ty >> 2) + ((g.tdt & 3) < (ty & 3));
     } else if (!upright) { /* before the MotionPlus is on, it is the Nunchuk mode */
         tx = ty = 0;
@@ -559,7 +561,15 @@ __attribute__((noinline)) static void tilt(const struct slot *s, const u32 *raw,
 }
 
 #if MODE == MOTIONPLUS
-#define GYRO 24 /* gyroscope counts for a pixel the pointer moves between two reports: 0.04 degrees a pixel at 100 to 160 reports a second */
+/*
+ * What Skyward Sword does with the sensors (its source, and the 2009 SDK's KPAD and KMPLS): the cursor is the angle of the
+ * MotionPlus orientation, a full screen being 25.3 degrees (0x1200). The SDK integrates the gyroscopes, and pulls the yaw to the
+ * camera (a dot at 512 camera pixels is 21 degrees: 0.0429 degrees a pixel, whatever the dots say at most 17.6 degrees because the
+ * frame of the SDK ends at 410 pixels) and the pitch to gravity. So the sensors must agree on the angle: a pixel of the remote
+ * the stick stands for is 0.0429 degrees for the gyroscopes (3.63 counts for a degree a second, 125 reports a second assumed),
+ * for gravity (26 counts of 1 g) and for the dots, which are sent only where the SDK accepts them; beyond, the gyroscopes go on.
+ */
+#define GYRO 20 /* gyroscope counts for a pixel the remote turns between two reports */
 
 /*
  * The remote that the right stick stands for. It follows the stick through a filter, quickly going out and slowly coming back
@@ -572,13 +582,13 @@ __attribute__((noinline)) static void mp_step(struct slot *s, const u32 *raw)
 
     g.tdt++;
     for (i = 0; i < 2; i++) {
-        int t = ((int)raw[2 * i + 1] - (int)s->center[2 * i + 1]) >> 2, was = s->mp_pos[i], d, st, cap = i ? 250 : 410;
+        int t = ((int)raw[2 * i + 1] - (int)s->center[2 * i + 1]) >> 2, was = s->mp_pos[i], d, st, cap = i ? 580 : 600;
 
         if (t > -24 && t < 24)
             t = 0;
-        else /* sideways it points further (1.5 times): the pointer has the whole width of the screen to go */
-            t = t * (i ? 8 + g.tn[3] : 12 + g.tn[0]) >> 3;
-        t = t < -cap ? -cap : t > cap ? cap : t; /* the dots must stay inside the frame the SDK accepts (x from 26 to 998) */
+        else /* a full stick points 25 degrees away, as far as the screen goes for the game (600 pixels) */
+            t = t * (i ? 34 + g.tn[3] : 35 + g.tn[0]) >> 4;
+        t = t < -cap ? -cap : t > cap ? cap : t;
         d = t - was;
         st = d >> (t * t < was * was ? 4 : 2);
         if (!st && d > 0)
@@ -590,26 +600,26 @@ __attribute__((noinline)) static void mp_step(struct slot *s, const u32 *raw)
 
 /*
  * Tuning, with the game running: holding L, R, ZL and ZR (the game gets none of the buttons) turns the D-pad and the face buttons
- * into a panel. X, Y, A and B choose what to change: X how far the pointer goes sideways, Y the gain of the yaw gyroscope, A the gain
- * of the pitch gyroscope, B how far the pointer goes up and down. D-pad up raises it by a step, down lowers it, left puts all back.
+ * into a panel. X, A, Y and B choose what to change: X how far the pointer goes sideways, A the gain of the pitch gyroscope, Y the gain
+ * of the yaw gyroscope, B how far the pointer goes up and down. D-pad up raises it by a step, down lowers it.
  * Returns whether the chord is held.
  */
 __attribute__((noinline)) static u32 mp_tune(u32 k)
 {
-    u32 e = k & ~g.tprev;
+    u32 e = k & ~g.tprev, i;
     signed char *p;
 
     g.tprev = k;
     if ((k & 0x2284) != 0x2284)
         return 0;
-    g.tsel = e & 0x08 ? 0 : e & 0x20 ? 1 : e & 0x10 ? 2 : e & 0x40 ? 3 : g.tsel;
+    for (i = 4; i--;) /* X, A, Y and B are the bits 3 to 6 of the buttons */
+        if (e >> (3 + i) & 1)
+            g.tsel = i;
     p = g.tn + g.tsel;
     if (e & 1 && *p < 7)
         ++*p;
     if (e & 0x4000 && *p > -8)
         --*p;
-    if (e & 2)
-        zero(g.tn, sizeof(g.tn));
     return 1;
 }
 
@@ -620,7 +630,7 @@ __attribute__((noinline)) static u32 mp_tune(u32 k)
  */
 __attribute__((noinline)) static void mp_frame(struct slot *s, u8 *c)
 {
-    u32 yaw = 0x2000 - s->mp_d[0] * (GYRO + 3 * g.tn[1]), pitch = 0x2000 + s->mp_d[1] * (GYRO + 3 * g.tn[2]), n = c[5];
+    u32 yaw = 0x2000 - s->mp_d[0] * (GYRO + 3 * g.tn[2]), pitch = 0x2000 + s->mp_d[1] * (GYRO + 3 * g.tn[1]), n = c[5];
 
     if (s->mp == 5 && (s->mp_f ^= 1)) {
         c[5] = (n & 0x20) | (n >> 1 & 0x40) | (c[4] & 1) << 7 | (n << 1 & 0x10) | (n << 2 & 0x0c);
@@ -729,6 +739,8 @@ __attribute__((noinline)) static void dots(u8 *b, u32 n, const struct slot *s, c
 #if MODE == MOTIONPLUS
         x = s->mp_pos[0];
         y = s->mp_pos[1];
+        if (x + 410 > 820u || y + 250 > 500u) /* beyond what the frame of the SDK accepts there is no dot: the gyroscopes go on */
+            return;
 #endif
     }
     /* sideways, a resting stick is a remote not aimed at the screen: Metroid: Other M changes its view when it is */
@@ -827,8 +839,7 @@ __attribute__((noinline)) static u32 mp_status(u8 *r, struct slot *s)
     r[0] = 0x20;
     put_buttons(r, s);
     r[3] = s->leds | on << 1 | s->spk << 2 | s->ir << 3;
-    r[4] = r[5] = 0;
-    r[6] = 0xc0;
+    r[6] = 0xc0; /* the two bytes between are not looked at */
     return 1;
 }
 #endif

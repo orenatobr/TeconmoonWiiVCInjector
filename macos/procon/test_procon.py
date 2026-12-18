@@ -1041,28 +1041,38 @@ class MotionPlus(unittest.TestCase):
             self.link.send(bytes([command, 0x06]))
         self.sweep((0, 0, 0, 0), 3)
 
-    def test_the_gyroscopes_agree_with_the_pointer_and_with_gravity(self) -> None:
-        """What the game integrates from the gyroscopes is where the camera sees the pointer, as on a real remote."""
+    NO_DOTS = 1023  # what a basic report with no dot decodes to
+
+    def test_the_gyroscopes_agree_with_the_dots_and_go_on_where_the_dots_end(self) -> None:
+        """Inside the frame of the SDK the gyroscopes integrate to the camera; beyond it they go on alone, as far as the stick."""
         self.start()
-        to_right, back = self.sweep((0, 1100, 0, 0), 80), self.sweep((0, 0, 0, 0), 120)
-        turned = 0
-        for yaw, _, x, _ in to_right + back:
-            turned += (0x2000 - yaw) / 24  # pixels the remote has turned to the right, from the gyroscope
-            self.assertAlmostEqual(turned, 445 - x, delta=1.5, msg="the pointer is where the gyroscope says")
-        self.assertEqual(to_right[-1][2], 445 - 410, "all the way to the right, as far as the frame of the SDK lets the dots go")
+        turned = 0.0
+        for yaw, _, x, _ in self.sweep((0, 600, 0, 0), 60) + self.sweep((0, 0, 0, 0), 100):
+            turned += (0x2000 - yaw) / 20  # pixels the remote has turned to the right, from the gyroscope
+            self.assertAlmostEqual(turned, 445 - x, delta=1.5, msg="the dots are where the gyroscope says")
+        self.assertEqual(turned, 0, "and everything comes back")
+        out = self.sweep((0, 1100, 0, 0), 80)
+        self.assertEqual(out[-1][2], self.NO_DOTS, "all the way to the right there is no dot: the SDK would drop it")
+        turned = sum((0x2000 - yaw) / 20 for yaw, *_ in out)
+        self.assertAlmostEqual(turned, 600, delta=2, msg="but the gyroscopes went on, to 25 degrees")
+        self.assertTrue(all(yaw < 0x2000 for yaw, *_ in out[:5]), "turning right lowers the yaw reading")
+        back = self.sweep((0, 0, 0, 0), 120)
         self.assertEqual(back[-1][2], 445, "and back in the middle")
-        self.assertTrue(all(yaw < 0x2000 for yaw, *_ in to_right[:5]), "turning right lowers the yaw reading")
-        self.assertLess(max(abs(yaw - 0x2000) for yaw, *_ in back) * 3, max(abs(yaw - 0x2000) for yaw, *_ in to_right),
+        self.assertLess(max(abs(yaw - 0x2000) for yaw, *_ in back) * 3, max(abs(yaw - 0x2000) for yaw, *_ in out),
                         "coming back is slower than going out")
 
-    def test_up_is_a_pitch_up_that_gravity_sees_and_sideways_is_not(self) -> None:
+    def test_up_is_a_pitch_up_that_gravity_sees_by_the_same_angle(self) -> None:
         self.start()
-        up = self.sweep((0, 0, 0, 1100), 80)
-        self.assertTrue(all(pitch >= 0x2000 for _, pitch, *_ in up), "up raises the pitch reading")
-        self.assertEqual(up[-1][3], 281 - 250, "and the pointer goes up, inside the frame the SDK accepts (from 27 on)")
-        seen = [self.state((0, 0, 0, 1100))[3:6] for _ in range(8)]
-        self.assertEqual({a[1] for a in seen}, {0x80 - 23, 0x80 - 24}, "the long axis reads less: positive is backwards, in quarters of a count")
-        self.assertAlmostEqual(sum(a[1] for a in seen) / 8, 0x80 - 23.25, delta=0.3)
+        self.sweep((0, 0, 0, 300), 80)
+        seen = [self.state((0, 0, 0, 300)) for _ in range(8)]
+        self.assertEqual({r[3:6] for r in seen}, {bytes([0x80, 0x7D, 0x99])}, "159 pixels are 6.8 degrees, 3 counts of gravity")
+        self.assertEqual(basic_dots(seen[0][6:16])[0][1], 281 - 159, "and the pointer goes up")
+        self.sweep((0, 0, 0, 1100), 80)
+        seen = [self.state((0, 0, 0, 1100)) for _ in range(8)]
+        self.assertEqual({r[3] for r in seen}, {0x80}, "the long axis reads less: positive is backwards, in quarters of a count")
+        self.assertEqual({r[4] for r in seen}, {0x80 - 11, 0x80 - 12})
+        self.assertAlmostEqual(sum(r[4] for r in seen) / 8, 0x80 - 11.25, delta=0.3)
+        self.assertEqual(basic_dots(seen[0][6:16])[0][1], self.NO_DOTS, "beyond the frame there is no dot")
         for _ in range(120):
             self.state()
         self.assertEqual(self.state()[3:6], bytes([0x80, 0x80, 0x9A]))
@@ -1081,26 +1091,25 @@ class MotionPlus(unittest.TestCase):
         self.start()
         r = self.state(buttons=self.CHORD | PRO["a"] | PRO["up"])
         self.assertEqual(r[1:3], b"\x00\x00", "the game gets no button while the panel is up")
-        # Y chooses the yaw gain; two steps up make it 30 counts a pixel instead of 24
+        # Y chooses the yaw gain; two steps up make it 26 counts a pixel instead of 20
         self.press(PRO["y"])
         for _ in range(2):
             self.press(PRO["up"])
-        to_right = self.sweep((0, 1100, 0, 0), 60)
-        turned = sum((0x2000 - yaw) / 30 for yaw, *_ in to_right)
-        self.assertAlmostEqual(turned, 445 - to_right[-1][2], delta=2)
-        # X chooses the reach sideways; eight steps down make it half of the usual 1.5
+        to_right = self.sweep((0, 600, 0, 0), 60)
+        turned = sum((0x2000 - yaw) / 26 for yaw, *_ in to_right)
+        self.assertEqual(to_right[-1][2], 445 - 328)
+        self.assertAlmostEqual(turned, 328, delta=2)
+        # X chooses the reach sideways; eight steps down make a full stick 27/16 instead of 35/16 of the stick
         self.sweep((0, 0, 0, 0), 200)
         self.press(PRO["x"])
         for _ in range(8):
             self.press(PRO["down"])
-        half = self.sweep((0, 1100, 0, 0), 120)
-        self.assertEqual(half[-1][2], 445 - 137)
-        # D-pad left puts everything back
+        self.assertEqual(self.sweep((0, 600, 0, 0), 120)[-1][2], 445 - 253)
         self.sweep((0, 0, 0, 0), 200)
-        self.press(PRO["left"])
-        again = self.sweep((0, 1100, 0, 0), 120)
-        self.assertEqual(again[-1][2], 445 - 410)
-        self.assertEqual(self.state(buttons=PRO["a"])[1:3], bytes([0, 0x08]), "and the buttons are the game's again")
+        for _ in range(8):
+            self.press(PRO["up"])
+        self.assertEqual(self.sweep((0, 600, 0, 0), 120)[-1][2], 445 - 328, "and eight steps up put it back")
+        self.assertEqual(self.state(buttons=PRO["a"])[1:3], bytes([0, 0x08]), "the buttons are the game's again")
 
     def test_the_noise_of_a_resting_stick_is_not_a_swing(self) -> None:
         self.start()

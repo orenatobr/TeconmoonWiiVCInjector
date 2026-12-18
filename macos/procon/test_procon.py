@@ -759,7 +759,7 @@ class RemoteAndNunchuk(unittest.TestCase):
         self.assertEqual(tuple(self.state(sticks=(1100, 0, -1100, 0))[16:18]), (231, 24))
 
     def test_the_buttons(self) -> None:
-        for pro, wii in (("a", "a"), ("b", "a"), ("y", "b"), ("zr", "b"), ("plus", "plus"), ("minus", "minus"),
+        for pro, wii in (("a", "a"), ("b", "a"), ("y", "two"), ("r", "one"), ("zr", "b"), ("plus", "plus"), ("minus", "minus"),
                          ("home", "home"), ("up", "up"), ("down", "down"), ("left", "left"), ("right", "right")):
             with self.subTest(pro):
                 r = self.state(PRO[pro])
@@ -768,9 +768,8 @@ class RemoteAndNunchuk(unittest.TestCase):
             with self.subTest(name):
                 r = self.state(PRO[name])
                 self.assertEqual((r[1] | r[2] << 8, r[21]), (0, c5))
-        for click, wii in ((2, "one"), (1, "two")):
-            r = self.state(clicks=click)
-            self.assertEqual(r[1] | r[2] << 8, WII[wii])
+        for click in (1, 2, 3):  # the stick clicks press no button of the remote
+            self.assertEqual(self.state(clicks=click)[1:3], b"\x00\x00")
 
     def test_x_shakes_both_remote_and_nunchuk(self) -> None:
         for name in ("x",):
@@ -792,13 +791,13 @@ class RemoteAndNunchuk(unittest.TestCase):
         idle = [tuple(self.state()[3:6]) for _ in range(200)]
         self.assertEqual(galaxy_spins(idle, 100), [])
 
-    def test_the_right_stick_tilts_too_and_r_holds_the_remote_upright(self) -> None:
+    def test_the_right_stick_tilts_too_and_the_left_click_holds_the_remote_upright(self) -> None:
         self.assertEqual(self.state(sticks=(0, 1100, 0, 0))[3:6], bytes([0x67, 0x80, 0x87]))  # flat: roll on x
         self.assertEqual(self.state(sticks=(0, 0, 0, 1100))[3:6], bytes([0x80, 0x67, 0x87]))  # flat: pitch on y
-        r = self.state(PRO["r"])
+        r = self.state(clicks=2)
         self.assertEqual((r[1] | r[2] << 8, r[3:6]), (0, bytes([0x80, 0x9A, 0x80])), "upright: gravity along the remote")
-        self.assertEqual(self.state(PRO["r"], (0, 1100, 0, 0))[3:6], bytes([0x67, 0x87, 0x80]))
-        self.assertEqual(self.state(PRO["r"], (0, 0, 0, 1100))[3:6], bytes([0x80, 0x87, 0x99]))
+        self.assertEqual(self.state(sticks=(0, 1100, 0, 0), clicks=2)[3:6], bytes([0x67, 0x87, 0x80]))
+        self.assertEqual(self.state(sticks=(0, 0, 0, 1100), clicks=2)[3:6], bytes([0x80, 0x87, 0x99]))
 
     def test_the_right_stick_aims(self) -> None:
         for command in (0x13, 0x1A):
@@ -850,7 +849,8 @@ class PointedRemote(unittest.TestCase):
     def test_no_extension_and_the_d_pad_as_it_is(self) -> None:
         self.assertEqual(self.link.send(bytes([0x15, 0x00]))[0][3] & 0x02, 0)
         self.assertEqual(self.link.read(0xA400FA, 6)[0], 7)
-        for pro, wii in (("up", "up"), ("left", "left"), ("a", "a"), ("b", "a"), ("y", "b"), ("plus", "plus")):
+        for pro, wii in (("up", "up"), ("left", "left"), ("a", "a"), ("b", "a"), ("y", "two"), ("r", "one"), ("zr", "b"),
+                         ("plus", "plus")):
             with self.subTest(pro):
                 r = self.read(PRO[pro])
                 self.assertEqual(r[1] | r[2] << 8, WII[wii])

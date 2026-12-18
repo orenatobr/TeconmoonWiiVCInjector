@@ -542,13 +542,13 @@ __attribute__((noinline)) static void tilt(const struct slot *s, const u32 *raw,
     (void)upright;
 #else
     a[0] = 0x80 - tx; /* pointed at the screen, buttons up: what the Star Ball of Galaxy reads (SphereAccelSensorController) */
-    a[1] = MP_ON(s) ? 0x80 + ty : 0x80 - ty; /* a remote that points up reads gravity on its long axis */
+    a[1] = 0x80 - ty; /* the long axis reads positive towards the player: KPAD's z is the accelerometer's y */
     a[2] = 0x80 + up;
 #endif
 }
 
 #if MODE == MOTIONPLUS
-#define GYRO 15 /* gyroscope counts for a pixel the pointer moves between two reports: 0.04 degrees a pixel, 100 reports a second */
+#define GYRO 24 /* gyroscope counts for a pixel the pointer moves between two reports: 0.04 degrees a pixel at 100 to 160 reports a second */
 
 /*
  * The remote that the right stick stands for. It follows the stick through a filter, quickly going out and slowly coming back

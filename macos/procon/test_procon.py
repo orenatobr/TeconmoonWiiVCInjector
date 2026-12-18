@@ -1047,7 +1047,7 @@ class MotionPlus(unittest.TestCase):
         to_right, back = self.sweep((0, 1100, 0, 0), 80), self.sweep((0, 0, 0, 0), 120)
         turned = 0
         for yaw, _, x, _ in to_right + back:
-            turned += (0x2000 - yaw) / 15  # pixels the remote has turned to the right, from the gyroscope
+            turned += (0x2000 - yaw) / 24  # pixels the remote has turned to the right, from the gyroscope
             self.assertAlmostEqual(turned, 445 - x, delta=1.5, msg="the pointer is where the gyroscope says")
         self.assertEqual(to_right[-1][2], 445 - 412, "all the way to the right, and further than the stick alone went")
         self.assertEqual(back[-1][2], 445, "and back in the middle")
@@ -1060,7 +1060,7 @@ class MotionPlus(unittest.TestCase):
         up = self.sweep((0, 0, 0, 1100), 80)
         self.assertTrue(all(pitch >= 0x2000 for _, pitch, *_ in up), "up raises the pitch reading")
         self.assertEqual(up[-1][3], 281 - 275, "and the pointer goes up")
-        self.assertEqual(self.state((0, 0, 0, 1100))[3:6], bytes([0x80, 0x99, 0x87]), "the long axis reads more gravity")
+        self.assertEqual(self.state((0, 0, 0, 1100))[3:6], bytes([0x80, 0x67, 0x87]), "the long axis reads less: positive is backwards")
         for _ in range(120):
             self.state()
         self.assertEqual(self.state()[3:6], bytes([0x80, 0x80, 0x9A]))

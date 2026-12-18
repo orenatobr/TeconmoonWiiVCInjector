@@ -36,14 +36,14 @@ held, the right stick tilts the remote instead of leaving it still (the Star Bal
 | D-pad | D-pad (turned for the sideways hold) | D-pad |
 | left stick | D-pad | Nunchuk stick |
 | right stick | tilt and pointer | pointer (tilts the remote only while the left stick click is held) |
-| B | 2 | B |
-| A | A | A |
-| Y | 1 | shake |
+| B | 1 | B |
+| A | 2 | A |
+| Y | shake | shake |
 | X | B | C |
 | L | B | 1 |
-| ZL | shake | B |
+| ZL | B | B |
 | R | shake | Z |
-| ZR | shake | A |
+| ZR | A | A |
 | +, -, HOME | +, -, HOME | +, -, HOME |
 | stick clicks | right is A | right: 2, left: held to tilt the remote with the right stick |
 

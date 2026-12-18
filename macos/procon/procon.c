@@ -404,9 +404,12 @@ __attribute__((noinline)) static void classic_data(struct slot *s, const u8 *p, 
  * For each bit of the Pro's pressed buttons (~(p[8] << 8 | p[9])), the Wii Remote button it presses (byte 0 | byte 1 << 8).
  */
 #if MODE == REMOTE
-/* Sideways, the D-pad is turned a quarter; B is 2 and Y is 1, A stays A, X and L are the B trigger; ZL, ZR and R shake. */
-#define SHAKE 0x0284
-static const u16 keys[16] = {0x0002, 0x0008, 0,      0x0400, 0x0800, 0x0200, 0x0100, 0,
+/*
+ * Sideways, the D-pad is turned a quarter; A is 2, B is 1, ZR is A, ZL, X and L are B; Y and R shake. The right and left
+ * thumbs of a sideways remote rest on 2 and 1, and A and B are the triggers of the shoulders.
+ */
+#define SHAKE 0x0220
+static const u16 keys[16] = {0x0002, 0x0008, 0x0800, 0x0400, 0x0100, 0,      0x0200, 0x0400,
                              0,      0,      0x0010, 0x8000, 0x1000, 0x0400, 0x0001, 0x0004};
 #else
 /*

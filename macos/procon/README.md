@@ -67,6 +67,16 @@ held, the right stick tilts the remote instead of leaving it still (the Star Bal
   vertical is invisible to it). The test integrates the gyroscopes and compares them with the pointer at every report. The
   noise of a resting stick (24 camera pixels of dead zone) is not a movement. Sideways the pointer goes one and a half times
   as far as the stick, to reach the edges of the screen.
+- **Tuning panel, with the game running.** The firmware of the Bluetooth chip can neither write a file nor reach the network, so
+  there is no log to read; the numbers that cannot be known from the source can be changed live instead. Hold **L, R, ZL and ZR**
+  together (the game gets no button while you do) and press: **X** to choose how far the pointer goes sideways, **Y** the gain of
+  the yaw gyroscope, **A** the gain of the pitch gyroscope, **B** how far the pointer goes up and down; then **D-pad up** raises
+  the chosen number by a step, **down** lowers it (eight steps down, seven up), **left** puts all of them back. The steps are
+  from the usual values (sideways reach 1.5 times, 24 and 24 counts a pixel, vertical reach 1): sideways 1/8 of the stick a step,
+  the gains 3 counts a step, vertically 1/8 a step. They live until the console is turned off: count the presses and tell me what
+  felt right, and they become the new values. Y does not shake in this patch (the game does not use it).
+- The accelerometer has few steps (a count is about ten pixels of the pointer), so up and down are sent in quarters of a count
+  that alternate; and the dots stop 250 pixels above the middle, because the SDK drops dots above y 27 and sideways beyond 410.
 - It does not make Skyward Sword play like it does with a remote. The sword follows a flick of the stick, and the axes and the
   strength of the swing were only checked against Dolphin's description of the device, not on a console.
 

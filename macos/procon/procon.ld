@@ -37,12 +37,13 @@ SECTIONS
     .out   : { *(.text.translate_in .text.translate_in.*) } > printf_table
     .small : { *(.text.find .text.find.*) *(.text.procon_out_entry .text.procon_out_entry.*) *(.text.procon_out .text.procon_out.*) } > format_helpers
     .rest  : { *(.text.read_reply .text.read_reply.*) *(.text.zero .text.zero.*) } > debug_strings
-    .more  : { *(.text.dots .text.dots.*) *(.text.tilt .text.tilt.*) *(.text.sticks .text.sticks.*) } > debug_strings3
+    .more  : { *(.text.dots .text.dots.*) *(.text.tilt .text.tilt.*) *(.text.sticks .text.sticks.*) *(.text.lean .text.lean.*) *(.text.mp_tune .text.mp_tune.*) } > debug_strings3
     .mp_a  : { *(.text.mp_memory .text.mp_memory.*) } > dead_a
-    .mp_b  : { *(.text.mp_status .text.mp_status.*) *(.text.gyro .text.gyro.*) *(.text.lean .text.lean.*) } > dead_b
-    .mp_f  : { *(.text.mp_frame .text.mp_frame.*) } > printf_table
+    .mp_b  : { *(.text.mp_step .text.mp_step.*) } > dead_b
+    .mp_f  : { *(.text.mp_dots) } > printf_table
     .mp_g  : { *(.text.mp_translate_in) } > dead_h
-    .mp_h  : { *(.text.mp_step .text.mp_step.*) } > dead_g
+    .mp_h  : { *(.text.mp_frame .text.mp_frame.*) } > dead_g
+    .mp_i  : { *(.text.mp_status .text.mp_status.*) } > dead_f
     .mp_d  : { *(.text.mp_write .text.mp_write.*) } > dead_d
     .bss (NOLOAD) : { *(.bss*) } > state
     .stray : { *(.text*) *(.data*) } > printf_helpers

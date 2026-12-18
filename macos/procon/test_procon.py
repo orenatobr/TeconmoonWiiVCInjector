@@ -1049,7 +1049,7 @@ class MotionPlus(unittest.TestCase):
         for yaw, _, x, _ in to_right + back:
             turned += (0x2000 - yaw) / 24  # pixels the remote has turned to the right, from the gyroscope
             self.assertAlmostEqual(turned, 445 - x, delta=1.5, msg="the pointer is where the gyroscope says")
-        self.assertEqual(to_right[-1][2], 445 - 412, "all the way to the right, and further than the stick alone went")
+        self.assertEqual(to_right[-1][2], 445 - 410, "all the way to the right, as far as the frame of the SDK lets the dots go")
         self.assertEqual(back[-1][2], 445, "and back in the middle")
         self.assertTrue(all(yaw < 0x2000 for yaw, *_ in to_right[:5]), "turning right lowers the yaw reading")
         self.assertLess(max(abs(yaw - 0x2000) for yaw, *_ in back) * 3, max(abs(yaw - 0x2000) for yaw, *_ in to_right),
@@ -1059,14 +1059,48 @@ class MotionPlus(unittest.TestCase):
         self.start()
         up = self.sweep((0, 0, 0, 1100), 80)
         self.assertTrue(all(pitch >= 0x2000 for _, pitch, *_ in up), "up raises the pitch reading")
-        self.assertEqual(up[-1][3], 281 - 275, "and the pointer goes up")
-        self.assertEqual(self.state((0, 0, 0, 1100))[3:6], bytes([0x80, 0x67, 0x87]), "the long axis reads less: positive is backwards")
+        self.assertEqual(up[-1][3], 281 - 250, "and the pointer goes up, inside the frame the SDK accepts (from 27 on)")
+        seen = [self.state((0, 0, 0, 1100))[3:6] for _ in range(8)]
+        self.assertEqual({a[1] for a in seen}, {0x80 - 23, 0x80 - 24}, "the long axis reads less: positive is backwards, in quarters of a count")
+        self.assertAlmostEqual(sum(a[1] for a in seen) / 8, 0x80 - 23.25, delta=0.3)
         for _ in range(120):
             self.state()
         self.assertEqual(self.state()[3:6], bytes([0x80, 0x80, 0x9A]))
         for _ in range(80):
             report = self.state((0, 1100, 0, 0))
         self.assertEqual(report[3:6], bytes([0x80, 0x80, 0x9A]), "turning sideways does not tilt it")
+
+    CHORD = PRO["l"] | PRO["r"] | PRO["zl"] | PRO["zr"]
+
+    def press(self, buttons: int) -> bytes:
+        """One report with the chord of the tuning panel and these buttons held, then one with only the chord."""
+        self.state(buttons=self.CHORD | buttons)
+        return self.state(buttons=self.CHORD)
+
+    def test_the_tuning_panel_takes_the_buttons_and_changes_the_pointer(self) -> None:
+        self.start()
+        r = self.state(buttons=self.CHORD | PRO["a"] | PRO["up"])
+        self.assertEqual(r[1:3], b"\x00\x00", "the game gets no button while the panel is up")
+        # Y chooses the yaw gain; two steps up make it 30 counts a pixel instead of 24
+        self.press(PRO["y"])
+        for _ in range(2):
+            self.press(PRO["up"])
+        to_right = self.sweep((0, 1100, 0, 0), 60)
+        turned = sum((0x2000 - yaw) / 30 for yaw, *_ in to_right)
+        self.assertAlmostEqual(turned, 445 - to_right[-1][2], delta=2)
+        # X chooses the reach sideways; eight steps down make it half of the usual 1.5
+        self.sweep((0, 0, 0, 0), 200)
+        self.press(PRO["x"])
+        for _ in range(8):
+            self.press(PRO["down"])
+        half = self.sweep((0, 1100, 0, 0), 120)
+        self.assertEqual(half[-1][2], 445 - 137)
+        # D-pad left puts everything back
+        self.sweep((0, 0, 0, 0), 200)
+        self.press(PRO["left"])
+        again = self.sweep((0, 1100, 0, 0), 120)
+        self.assertEqual(again[-1][2], 445 - 410)
+        self.assertEqual(self.state(buttons=PRO["a"])[1:3], bytes([0, 0x08]), "and the buttons are the game's again")
 
     def test_the_noise_of_a_resting_stick_is_not_a_swing(self) -> None:
         self.start()
@@ -1080,7 +1114,7 @@ class MotionPlus(unittest.TestCase):
         other.connect()
         other.send(bytes([0x12, 0x00, 0x37]))
         other.report()
-        for buttons, sticks, clicks in ((0, (0, 0, 0, 0), 0xC3), (PRO["a"] | PRO["y"], (900, -300, 1100, 700), 0xC3),
+        for buttons, sticks, clicks in ((0, (0, 0, 0, 0), 0xC3), (PRO["a"] | PRO["x"], (900, -300, 1100, 700), 0xC3),
                                          (PRO["zr"], (0, 1100, 0, 1100), 0xC3 & ~2), (0, (0, 0, 0, 1100), 0xC3 & ~1)):
             for link in (self.link, other):
                 link.pro.buttons, link.pro.sticks, link.pro.clicks = 0xFFFF & ~buttons, [0x800 + d for d in sticks], clicks

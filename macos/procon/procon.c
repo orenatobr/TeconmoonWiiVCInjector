@@ -72,7 +72,7 @@ static struct {
     struct slot slots[SLOTS];
 #if MODE == MOTIONPLUS
     signed char tn[4]; /* the tuning of the pointer, as steps from the usual value (mp_tune) */
-    unsigned char tsel, tdt;
+    unsigned char tsel;
     unsigned short tprev;
 #endif
 } g __attribute__((section(".bss.g")));
@@ -534,10 +534,9 @@ __attribute__((noinline)) static void tilt(const struct slot *s, const u32 *raw,
 #if MODE == MOTIONPLUS
     if (s->mp) { /* the stick sideways turns the remote about the vertical, which the gyroscope sees and gravity does not */
         tx = 0;
-        /* up and down tilts it by the same angle as the pointer (0.0429 degrees a pixel: a count of 1 g is 26 sin(angle)), in quarters
-         * of a count that alternate, since a count is 2.2 degrees */
-        ty = s->mp_ty * 5 >> 6;
-        ty = (ty >> 2) + ((g.tdt & 3) < (ty & 3));
+        /* up and down tilts it by the same angle as the pointer (0.0429 degrees a pixel: a count of 1 g is 26 sin(angle)), to the
+         * nearest count: a count that flickers between two values would be noise when the game snaps the pitch to gravity */
+        ty = (s->mp_ty * 5 + 128) >> 8;
     } else if (!upright) { /* before the MotionPlus is on, it is the Nunchuk mode */
         tx = ty = 0;
     }
@@ -567,13 +566,14 @@ __attribute__((noinline)) static void tilt(const struct slot *s, const u32 *raw,
  * MotionPlus orientation, a full screen being 25.3 degrees (0x1200). The SDK integrates the gyroscopes, and pulls the yaw to the
  * camera (a dot at 512 camera pixels is 21 degrees: 0.0429 degrees a pixel, whatever the dots say at most 17.6 degrees because the
  * frame of the SDK ends at 410 pixels) and the pitch to gravity. So the sensors must agree on the angle: a pixel of the remote
- * the stick stands for is 0.0429 degrees for the gyroscopes (3.63 counts for a degree a second, 125 reports a second assumed),
+ * the stick stands for is 0.0429 degrees for the gyroscopes (3.63 counts for a degree a second, 200 reports a second assumed),
  * for gravity (26 counts of 1 g) and for the dots, which are sent only where the SDK accepts them; beyond, the gyroscopes go on.
- * Gravity follows what the stick asks for and not the filtered remote: KPAD passes the accelerometer through a filter that
- * hardly moves for a difference below 0.05 g (calc_acc), and the revision to gravity drags the pitch to that late value, so the
- * pointer came back to the middle slower upwards than sideways, where the camera locks the yaw.
+ * Gravity follows what the stick asks for and not the filtered remote, so that its revision (3 percent a report) pulls the pitch
+ * the right way at once. Only the yaw has a camera to lock it: the pitch is the gyroscope alone and gravity, so a gyroscope
+ * that turns too little (more reports a second than assumed: the SDK integrates the rate for the time it measures between
+ * reports) shows as a pitch that moves and returns slowly, which is what a console showed at 125 reports a second.
  */
-#define GYRO 20 /* gyroscope counts for a pixel the remote turns between two reports */
+#define GYRO 32 /* gyroscope counts for a pixel the remote turns between two reports */
 
 /*
  * The remote that the right stick stands for. It follows the stick through a filter, quickly going out and slowly coming back
@@ -584,7 +584,6 @@ __attribute__((noinline)) static void mp_step(struct slot *s, const u32 *raw)
 {
     u32 i;
 
-    g.tdt++;
     for (i = 0; i < 2; i++) {
         int t = ((int)raw[2 * i + 1] - (int)s->center[2 * i + 1]) >> 2, was = s->mp_pos[i], d, st, cap = i ? 580 : 600;
 
@@ -596,7 +595,7 @@ __attribute__((noinline)) static void mp_step(struct slot *s, const u32 *raw)
         if (i)
             s->mp_ty = t;
         d = t - was;
-        st = d >> (t * t < was * was ? 4 : 2);
+        st = d >> (i == 0 && t * t < was * was ? 4 : 2); /* with no camera to lock it, the pitch must come back as fast as it went */
         if (!st && d > 0)
             st = 1; /* a negative d never shifts to zero */
         s->mp_d[i] = st;

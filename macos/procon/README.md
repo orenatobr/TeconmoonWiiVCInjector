@@ -63,12 +63,12 @@ held, the right stick tilts the remote instead of leaving it still (the Star Bal
   degrees, 0x1200 in `d_pad.cpp`), the SDK's KMPLS integrates the gyroscopes, pulls the yaw to the camera while two dots are
   valid (a dot 512 camera pixels from the middle is 21 degrees: 0.0429 degrees a pixel) and the pitch to gravity (the 2009 SDK
   is `robojumper/sdk_2009-12-11`). The firmware therefore keeps a remote that follows the stick through a filter (quick going
-  out, four times slower coming back, so a flick is one swing and not two; a dead zone of 24 pixels for the noise of a resting
+  out, four times slower coming back sideways, so a flick is one swing and not two; up and down go back as fast as they went, since no camera locks the pitch; a dead zone of 24 pixels for the noise of a resting
   stick) and sends one angle to every sensor: the dots (only while inside the frame the SDK accepts, up to 410 pixels sideways
-  and 250 up or down), the gyroscopes (how far it turned in each report, 20 counts a pixel; to the right the yaw reading goes
+  and 250 up or down), the gyroscopes (how far it turned in each report, 32 counts a pixel, which is right for about 200 reports a second; to the right the yaw reading goes
   down and up the pitch reading goes up, as in Dolphin's MotionPlus) and gravity (the long axis of the accelerometer reads less
-  when the remote points up: KPAD's z is the accelerometer's y, positive towards the player; 26 sin(angle) counts, in quarters
-  of a count that alternate, since a count is 2.2 degrees). A full stick is 600 pixels sideways and 580 up or down (25 degrees):
+  when the remote points up: KPAD's z is the accelerometer's y, positive towards the player; 26 sin(angle) counts, to the nearest
+  count). A full stick is 600 pixels sideways and 580 up or down (25 degrees):
   past 410 and 250 pixels there is no dot, the SDK keeps the orientation the gyroscopes give, and that is how the cursor reaches
   the edges. The test integrates the gyroscopes and compares them with the dots at every report, and past the frame.
 - **Tuning panel, with the game running.** The firmware of the Bluetooth chip can neither write a file nor reach the network, so
@@ -76,7 +76,7 @@ held, the right stick tilts the remote instead of leaving it still (the Star Bal
   together (the game gets no button while you do) and press: **X** to choose how far the pointer goes sideways, **A** the gain of
   the pitch gyroscope, **Y** the gain of the yaw gyroscope, **B** how far the pointer goes up and down; then **D-pad up** raises
   the chosen number by a step, **down** lowers it (eight steps down, seven up). The steps are from the usual values (sideways
-  reach 35/16 of the stick in pixels, 20 and 20 counts a pixel, vertical reach 34/16): a step is 1/16 for the reaches and 3
+  reach 35/16 of the stick in pixels, 32 and 32 counts a pixel, vertical reach 34/16): a step is 1/16 for the reaches and 3
   counts for the gains. They live until the console is turned off: count the presses and tell me what
   felt right, and they become the new values. Y does not shake in this patch (the game does not use it).
 - It does not make Skyward Sword play like it does with a remote. The sword follows a flick of the stick, and the axes and the

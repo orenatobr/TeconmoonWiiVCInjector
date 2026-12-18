@@ -27,6 +27,10 @@ With a Nunchuk (or pointed at the screen) the layout is: A is A, B is B, ZR is B
 L is 1, R is the Z of the Nunchuk and X its C. The stick clicks have the rest: the right one is 2 and, while the left one is
 held, the right stick tilts the remote instead of leaving it still (the Star Ball of Super Mario Galaxy rolls by tilting).
 
+![Wii U Pro Controller as a Wii Remote and Nunchuk](pro-controller-layout.svg)
+
+(`layout_svg.py` draws it; change its `BOXES` together with the keys of `procon.c`.)
+
 | Pro Controller | Wii Remote held sideways | Wii Remote + Nunchuk |
 | --- | --- | --- |
 | D-pad | D-pad (turned for the sideways hold) | D-pad |

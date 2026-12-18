@@ -24,6 +24,8 @@ public enum ProControllerMode
     /// the camera). Not in the window's list: only the table of games picks it.
     /// </summary>
     RemoteAndNunchukWithoutAiming,
+    /// <summary>A Wii Remote with a Nunchuk and an emulated MotionPlus whose gyroscopes follow the right stick (Skyward Sword).</summary>
+    RemoteAndNunchukWithMotionPlus,
 }
 
 /// <summary>
@@ -55,6 +57,7 @@ public static class ProControllerPatch
         ProControllerMode.RemoteAndNunchuk => "fw-procon-nunchuk.json",
         ProControllerMode.UprightRemote => "fw-procon-upright.json",
         ProControllerMode.RemoteAndNunchukWithoutAiming => "fw-procon-nunchuk-noaim.json",
+        ProControllerMode.RemoteAndNunchukWithMotionPlus => "fw-procon-motionplus.json",
         _ => throw new ArgumentOutOfRangeException(nameof(mode), mode, "this mode has no patch"),
     });
 
@@ -71,6 +74,7 @@ public static class ProControllerPatch
             "n" => ProControllerMode.RemoteAndNunchuk,
             "u" => ProControllerMode.UprightRemote,
             "f" => ProControllerMode.RemoteAndNunchukWithoutAiming,
+            "p" => ProControllerMode.RemoteAndNunchukWithMotionPlus,
             "m" => ProControllerMode.Off,
             _ => ProControllerMode.Classic,
         };

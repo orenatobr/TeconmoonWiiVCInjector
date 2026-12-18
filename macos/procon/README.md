@@ -19,7 +19,8 @@ rumbles wherever it can (seen on a console: a game does not rumble with a Classi
 3. Wii Remote held sideways.
 4. Classic Controller, only for a game that takes no Wii Remote, and for a disc the table does not know.
 
-A game that requires MotionPlus is left unpatched (the Pro has no gyroscope). `wii-controls-overrides.txt` corrects what the
+A game that requires MotionPlus is left unpatched (the Pro has no gyroscope), except The Legend of Zelda: Skyward Sword, which
+gets an emulated MotionPlus (below). `wii-controls-overrides.txt` corrects what the
 database gets wrong: Wario Land: Shake It! has no Nunchuk support, and Punch-Out!! punches with the Nunchuk by shaking each
 hand, which buttons do poorly, so both stay sideways.
 
@@ -46,6 +47,26 @@ held, the right stick tilts the remote instead of leaving it still (the Star Bal
 | ZR | A | A |
 | +, -, HOME | +, -, HOME | +, -, HOME |
 | stick clicks | right is A | right: 2, left: held to tilt the remote with the right stick |
+
+### Emulated MotionPlus (Skyward Sword)
+
+`fw-procon-motionplus.json` is the Nunchuk patch plus a Wii MotionPlus, made by the firmware as a Wii Remote Plus does it:
+
+- Before the game turns it on, it answers at 0xA6 with the identifier `00 00 A6 20 00 05` and its calibration (a CRC32 included);
+  the Nunchuk keeps answering at 0xA4.
+- The game turns it on (4: gyroscopes only, 5: with the Nunchuk passed through) by writing 0xA600FE; the extension drops out
+  and comes back (two status reports), the identifier at 0xA400FA becomes `00 00 A4 20 <mode> 05`, the game waits for the
+  challenge (x, then y0 or y1; the constants are in `mp_const.h`, made by `gen_mp.py`, and the test checks their algebra),
+  and the reports carry the gyroscopes, with the Nunchuk in every other one in mode 5.
+- There is no gyroscope in a Pro, so the right stick stands in for how the remote turns: sideways is the yaw, up and down the
+  pitch (and gravity tilts the accelerometer with the pitch). The gyroscope reading is how fast the stick moves, not where it is:
+  a flick is a swing, and coming back to the middle is read 16 times slower so that it is not a second swing. The pointer
+  follows the right stick too, as it would on a remote that turns.
+- It does not make Skyward Sword play like it does with a remote. The sword follows a flick of the stick, and the axes and the
+  strength of the swing were only checked against Dolphin's description of the device, not on a console.
+
+The space for it came from more debug-only messages of the module that nothing but the stubbed `printf` reaches (a list in
+`procon.ld`, each run checked by listing every word of the module that points into it).
 
 **Motion**, as the games read it:
 

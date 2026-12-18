@@ -24,14 +24,14 @@ database gets wrong: Wario Land: Shake It! has no Nunchuk support, and Punch-Out
 hand, which buttons do poorly, so both stay sideways.
 
 With a Nunchuk (or pointed at the screen) the layout is: A is A, B is B, ZR is B and ZL is A as well, Y shakes (spin, attack),
-L is 1, R is the Z of the Nunchuk and X its C. The stick clicks have the rest: the right one is 2 and the left one holds the
-remote upright to roll by tilting.
+L is 1, R is the Z of the Nunchuk and X its C. The stick clicks have the rest: the right one is 2 and, while the left one is
+held, the right stick tilts the remote instead of leaving it still (the Star Ball of Super Mario Galaxy rolls by tilting).
 
 | Pro Controller | Wii Remote held sideways | Wii Remote + Nunchuk |
 | --- | --- | --- |
 | D-pad | D-pad (turned for the sideways hold) | D-pad |
 | left stick | D-pad | Nunchuk stick |
-| right stick | tilt and pointer | pointer and tilt |
+| right stick | tilt and pointer | pointer (tilts the remote only while the left stick click is held) |
 | B | 2 | B |
 | A | A | A |
 | Y | 1 | shake |
@@ -41,13 +41,15 @@ remote upright to roll by tilting.
 | R | shake | Z |
 | ZR | shake | B |
 | +, -, HOME | +, -, HOME | +, -, HOME |
-| stick clicks | right is A | right: 2, left: remote held upright (tilt to roll) |
+| stick clicks | right is A | right: 2, left: held to tilt the remote with the right stick |
 
 **Motion**, as the games read it:
 
 - A shake is a triangle wave of 3 g, 16 reports long. New Super Mario Bros. Wii looks at the change between one frame and the
   next (0.28 g on four frames, routine at `0x800B62A0` of its `main.dol`), so the value moves on every report.
-- The right stick leans the remote; the pull stays 1 g, so games can read an angle. Sideways, left and right is the steering
+- The right stick leans the remote; the pull stays 1 g, so games can read an angle. With a Nunchuk (or pointed) it leans it only
+  while the left stick click is held: a fast pointer would otherwise be a swing for Super Mario Galaxy (1 g in 20 readings),
+  and Mario would spin. Sideways, left and right is the steering
   wheel turn (-90 to +90 degrees, the remote controlled door of New Super Mario Bros. Wii opens at +45).
 - Sideways, the pointer shows only while the right stick is pushed, because Metroid: Other M changes its view when the remote
   is aimed at the screen; the right stick click presses A there. With the Nunchuk the pointer is always on the screen, resting in the middle. The game's WPAD turns the y of the camera into 767 - y, and KPAD's aiming mode with the sensor bar at the bottom (BT.BAR is 0 in the SYSCONF of the console) puts the middle of the screen 0.2 of the picture height down, so the resting dots are at y 281 and aiming up makes y smaller. With the bar set to top the cursor would rest high (it should be 486). A game that does not turn on the aiming mode (Donkey Kong Country Returns) has the middle of the screen at the middle of the camera, y 384: it gets the fifth patch, `fw-procon-nunchuk-noaim.json` (letter `f` in the table, `--mode nunchuk-noaim`), picked by `wii-controls-overrides.txt`.

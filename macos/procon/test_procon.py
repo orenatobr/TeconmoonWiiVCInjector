@@ -801,13 +801,19 @@ class RemoteAndNunchuk(unittest.TestCase):
         idle = [tuple(self.state()[3:6]) for _ in range(200)]
         self.assertEqual(galaxy_spins(idle, 100), [])
 
-    def test_the_right_stick_tilts_too_and_the_left_click_holds_the_remote_upright(self) -> None:
-        self.assertEqual(self.state(sticks=(0, 1100, 0, 0))[3:6], bytes([0x67, 0x80, 0x87]))  # flat: roll on x
-        self.assertEqual(self.state(sticks=(0, 0, 0, 1100))[3:6], bytes([0x80, 0x67, 0x87]))  # flat: pitch on y
+    def test_the_right_stick_tilts_only_while_the_left_click_is_held(self) -> None:
+        for sticks in ((0, 1100, 0, 0), (0, 0, 0, 1100), (0, -1100, 0, -1100)):
+            self.assertEqual(self.state(sticks=sticks)[3:6], bytes([0x80, 0x80, 0x9A]), "the pointer does not tilt the remote")
         r = self.state(clicks=2)
-        self.assertEqual((r[1] | r[2] << 8, r[3:6]), (0, bytes([0x80, 0x9A, 0x80])), "upright: gravity along the remote")
-        self.assertEqual(self.state(sticks=(0, 1100, 0, 0), clicks=2)[3:6], bytes([0x67, 0x87, 0x80]))
-        self.assertEqual(self.state(sticks=(0, 0, 0, 1100), clicks=2)[3:6], bytes([0x80, 0x87, 0x99]))
+        self.assertEqual((r[1] | r[2] << 8, r[3:6]), (0, bytes([0x80, 0x80, 0x9A])), "still flat, the click presses no button")
+        self.assertEqual(self.state(sticks=(0, 1100, 0, 0), clicks=2)[3:6], bytes([0x67, 0x80, 0x87]))  # roll on x, lying flat
+        self.assertEqual(self.state(sticks=(0, 0, 0, 1100), clicks=2)[3:6], bytes([0x80, 0x67, 0x87]))  # pitch on y
+
+    def test_moving_the_pointer_fast_is_no_swing_for_super_mario_galaxy(self) -> None:
+        for hz in (60, 100, 200):
+            reports = [self.state(sticks=(0, 1100 * (-1) ** (i // 3), 0, 1100 * (-1) ** (i // 5))) for i in range(600)]
+            with self.subTest(hz=hz):
+                self.assertEqual(galaxy_spins([tuple(r[3:6]) for r in reports], hz), [])
 
     def test_the_right_stick_aims(self) -> None:
         for command in (0x13, 0x1A):

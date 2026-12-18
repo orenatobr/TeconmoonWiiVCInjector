@@ -112,6 +112,8 @@ the controller it supports (a Classic Controller, a Wii Remote held sideways, or
 choose one or turn it off. If the game asks about the GamePad, answer No. See [`procon/README.md`](procon/README.md) for the
 button maps and what was checked.
 
+![Wii U Pro Controller as a Wii Remote and Nunchuk](procon/pro-controller-layout.svg)
+
 ## Cheat codes (GameCube and Wii)
 
 The button "Download from https://dolphin-emu.org/compat/" (next to the game file, Wii Retail or GC Retail mode) opens a list of Gecko and Action Replay codes for the loaded game.

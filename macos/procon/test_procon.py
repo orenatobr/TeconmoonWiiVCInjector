@@ -1073,6 +1073,10 @@ class MotionPlus(unittest.TestCase):
         self.assertEqual({r[4] for r in seen}, {0x80 - 11, 0x80 - 12})
         self.assertAlmostEqual(sum(r[4] for r in seen) / 8, 0x80 - 11.25, delta=0.3)
         self.assertEqual(basic_dots(seen[0][6:16])[0][1], self.NO_DOTS, "beyond the frame there is no dot")
+        # let go: gravity is level at once (the SDK filters it, and the revision to gravity must not pull the pitch back), the
+        # gyroscopes bring the remote back more slowly
+        released = [self.state() for _ in range(6)]
+        self.assertEqual({r[3:6] for r in released[1:]}, {bytes([0x80, 0x80, 0x9A])}, "gravity does not wait for the filter")
         for _ in range(120):
             self.state()
         self.assertEqual(self.state()[3:6], bytes([0x80, 0x80, 0x9A]))

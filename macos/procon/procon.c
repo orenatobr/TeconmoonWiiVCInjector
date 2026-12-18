@@ -62,6 +62,7 @@ struct slot {
      * of the challenge and its timer, which of y0 and y1 the game asked for, which report is next, the stick of the last report */
     u8 mp, mp_ph, mp_cs, mp_x, mp_ct, mp_f;
     short mp_pos[2], mp_d[2]; /* where the remote the right stick stands for points (camera pixels) and how far it moved */
+    short mp_ty; /* where the stick wants the pitch: gravity follows it at once, the gyroscopes through the filter (see mp_step) */
 #endif
 };
 
@@ -159,7 +160,7 @@ __attribute__((noinline)) static void mp_write(struct slot *s, u32 addr, u32 v)
         s->mp = v;
         s->enc = 0; /* it starts plain: the game's key was for the Nunchuk */
         s->mp_ph = 1;
-        s->mp_pos[0] = s->mp_pos[1] = s->mp_d[0] = s->mp_d[1] = 0;
+        s->mp_pos[0] = s->mp_pos[1] = s->mp_d[0] = s->mp_d[1] = s->mp_ty = 0;
     } else if (s->mp && (addr == 0xa400f0 || (addr == 0xa400fe && !v))) {
         s->mp = 0;
         s->mp_ph = 1;
@@ -535,7 +536,7 @@ __attribute__((noinline)) static void tilt(const struct slot *s, const u32 *raw,
         tx = 0;
         /* up and down tilts it by the same angle as the pointer (0.0429 degrees a pixel: a count of 1 g is 26 sin(angle)), in quarters
          * of a count that alternate, since a count is 2.2 degrees */
-        ty = s->mp_pos[1] * 5 >> 6;
+        ty = s->mp_ty * 5 >> 6;
         ty = (ty >> 2) + ((g.tdt & 3) < (ty & 3));
     } else if (!upright) { /* before the MotionPlus is on, it is the Nunchuk mode */
         tx = ty = 0;
@@ -568,6 +569,9 @@ __attribute__((noinline)) static void tilt(const struct slot *s, const u32 *raw,
  * frame of the SDK ends at 410 pixels) and the pitch to gravity. So the sensors must agree on the angle: a pixel of the remote
  * the stick stands for is 0.0429 degrees for the gyroscopes (3.63 counts for a degree a second, 125 reports a second assumed),
  * for gravity (26 counts of 1 g) and for the dots, which are sent only where the SDK accepts them; beyond, the gyroscopes go on.
+ * Gravity follows what the stick asks for and not the filtered remote: KPAD passes the accelerometer through a filter that
+ * hardly moves for a difference below 0.05 g (calc_acc), and the revision to gravity drags the pitch to that late value, so the
+ * pointer came back to the middle slower upwards than sideways, where the camera locks the yaw.
  */
 #define GYRO 20 /* gyroscope counts for a pixel the remote turns between two reports */
 
@@ -589,6 +593,8 @@ __attribute__((noinline)) static void mp_step(struct slot *s, const u32 *raw)
         else /* a full stick points 25 degrees away, as far as the screen goes for the game (600 pixels) */
             t = t * (i ? 34 + g.tn[3] : 35 + g.tn[0]) >> 4;
         t = t < -cap ? -cap : t > cap ? cap : t;
+        if (i)
+            s->mp_ty = t;
         d = t - was;
         st = d >> (t * t < was * was ? 4 : 2);
         if (!st && d > 0)

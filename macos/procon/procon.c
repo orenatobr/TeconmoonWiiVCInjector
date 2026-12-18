@@ -407,12 +407,13 @@ static const u16 keys[16] = {0x0002, 0x0008, 0,      0x0400, 0x0800, 0x0200, 0x0
                              0,      0,      0x0010, 0x8000, 0x1000, 0x0400, 0x0001, 0x0004};
 #else
 /*
- * Upright: B and A are A, Y and ZR the B trigger (run, brake), X shakes; with a Nunchuk ZL and L are its Z and C, and R holds
- * the remote upright.
+ * The layout of Super Mario 3D All-Stars for Galaxy: A and B are A (jump), ZR the B trigger, X shakes (spin), ZL and L are the
+ * Z and C of a Nunchuk, the left stick click holds the remote upright. Galaxy does not use 1 and 2, other games do: they take
+ * the buttons the layout repeats, Y is 2 and R is 1.
  */
 #define SHAKE 0x0008
-static const u16 keys[16] = {0x0008, 0x0001, 0x0400, 0,      0x0800, 0x0400, 0x0800, 0,
-                             0,      0,      0x0010, 0x8000, 0x1000, 0,      0x0004, 0x0002};
+static const u16 keys[16] = {0x0008, 0x0001, 0x0400, 0,      0x0800, 0x0100, 0x0800, 0,
+                             0,      0x0200, 0x0010, 0x8000, 0x1000, 0,      0x0004, 0x0002};
 #endif
 
 /* How far a stick axis leans the Wii Remote: 26 counts of the accelerometer (1 g) is all the way. */
@@ -461,7 +462,7 @@ __attribute__((noinline)) static void remote_data(struct slot *s, const u8 *p, u
         i = s->tick++ & 15;
         shake = 0x30 + 20 * (i < 8 ? i : 16 - i);
     }
-    tilt(s, raw, k & 1 << 9, h + 2); /* R holds the remote upright, to roll by tilting */
+    tilt(s, raw, !(p[10] & 2), h + 2); /* the left stick click holds the remote upright, to roll by tilting */
 #if MODE == REMOTE
     if ((int)raw[2] - s->center[2] > PUSH) /* the left stick doubles as the D-pad */
         k |= 1 << 0;
@@ -475,10 +476,6 @@ __attribute__((noinline)) static void remote_data(struct slot *s, const u8 *p, u
         w |= 0x0800;
     (void)c;
 #else
-    if (!(p[10] & 2)) /* the stick clicks are 1 and 2 */
-        w |= 0x0200;
-    if (!(p[10] & 1))
-        w |= 0x0100;
 #if MODE == UPRIGHT
     (void)c;
 #else

@@ -407,13 +407,13 @@ static const u16 keys[16] = {0x0002, 0x0008, 0,      0x0400, 0x0800, 0x0200, 0x0
                              0,      0,      0x0010, 0x8000, 0x1000, 0x0400, 0x0001, 0x0004};
 #else
 /*
- * The layout of Super Mario 3D All-Stars for Galaxy: A and B are A (jump), ZR the B trigger, X shakes (spin), ZL and L are the
- * Z and C of a Nunchuk, the left stick click holds the remote upright. Galaxy does not use 1 and 2, other games do: they take
- * the buttons the layout repeats, Y is 2 and R is 1.
+ * A is A, B is B, ZR is B and ZL is A as well; Y is 2 and L is 1; with a Nunchuk R is its Z and X its C. The two stick clicks
+ * have the rest: the right one shakes (bit 8 of the buttons is free, it is where the click is put) and the left one holds the
+ * remote upright.
  */
-#define SHAKE 0x0008
-static const u16 keys[16] = {0x0008, 0x0001, 0x0400, 0,      0x0800, 0x0100, 0x0800, 0,
-                             0,      0x0200, 0x0010, 0x8000, 0x1000, 0,      0x0004, 0x0002};
+#define SHAKE 0x0100
+static const u16 keys[16] = {0x0008, 0x0001, 0x0400, 0,      0x0800, 0x0100, 0x0400, 0x0800,
+                             0,      0,      0x0010, 0x8000, 0x1000, 0x0200, 0x0004, 0x0002};
 #endif
 
 /* How far a stick axis leans the Wii Remote: 26 counts of the accelerometer (1 g) is all the way. */
@@ -458,6 +458,10 @@ __attribute__((noinline)) static void remote_data(struct slot *s, const u8 *p, u
 
     sticks(s, p, raw);
     k = ~((u32)p[8] << 8 | p[9]) & 0xffff;
+#if MODE != REMOTE
+    if (!(p[10] & 1)) /* the right stick click shakes */
+        k |= SHAKE;
+#endif
     if (k & SHAKE) {
         i = s->tick++ & 15;
         shake = 0x30 + 20 * (i < 8 ? i : 16 - i);
@@ -483,7 +487,7 @@ __attribute__((noinline)) static void remote_data(struct slot *s, const u8 *p, u
     c[1] = axis(raw[2], s->center[2], 5, 128, 255);
     c[2] = c[3] = shake ? shake : 0x80;
     c[4] = shake ? shake : 0xb3;
-    c[5] = 3 ^ ((k >> 7 & 1) | (k >> 13 & 1) << 1); /* Z and C, active low */
+    c[5] = 3 ^ ((k >> 9 & 1) | (k >> 3 & 1) << 1); /* Z (R) and C (X), active low */
 #endif
 #endif
     for (i = 0; i < 16; i++)
@@ -506,8 +510,9 @@ static int reach(const u8 *axis_bytes, u32 center)
 
 /*
  * The two lights of the sensor bar as the camera (1024 x 768) would see them with the pointer where the right stick is: n is
- * 12 (position and size of each) or 10 (positions only) bytes. Aiming right makes the camera's x smaller, aiming up makes its
- * y larger (KPAD puts the cursor at minus the middle of the two dots, its y growing downwards).
+ * 12 (position and size of each) or 10 (positions only) bytes. Aiming right makes the camera's x smaller. Seen on a console,
+ * aiming up makes its y smaller, and the middle of the screen is at y 281: with the sensor bar on top, KPAD (aiming mode) puts the
+ * cursor where the middle of the two dots is minus 0.2 of the picture height, (767 / 1024 - 0.2) * 512.
  */
 __attribute__((noinline)) static void dots(u8 *b, u32 n, const struct slot *s, const u8 *p)
 {
@@ -519,7 +524,7 @@ __attribute__((noinline)) static void dots(u8 *b, u32 n, const struct slot *s, c
     if (MODE == REMOTE && x + 40 < 80u && y + 40 < 80u)
         return;
     x = 512 - 67 - x;
-    y = 384 + y;
+    y = 281 - y;
     for (i = 0; i < 2; i++, x += 134) {
         if (n == 12) {
             at = 3 * i;

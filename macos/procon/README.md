@@ -23,24 +23,25 @@ A game that requires MotionPlus is left unpatched (the Pro has no gyroscope). `w
 database gets wrong: Wario Land: Shake It! has no Nunchuk support, and Punch-Out!! punches with the Nunchuk by shaking each
 hand, which buttons do poorly, so both stay sideways.
 
-The Nunchuk column is the layout of Super Mario 3D All-Stars for Galaxy (jump on A and B, spin by shaking with X, Z and C
-on ZL and L, pointer on the right stick). It leaves out 1 and 2, so those take the two buttons the layout repeats, Y and R.
+With a Nunchuk (or pointed at the screen) the layout is: A is A, B is B, ZR is B and ZL is A as well, Y is 2, L is 1, R is the
+Z of the Nunchuk and X its C. The stick clicks have the rest: the right one shakes (spin, attack) and the left one holds the
+remote upright to roll by tilting.
 
 | Pro Controller | Wii Remote held sideways | Wii Remote + Nunchuk |
 | --- | --- | --- |
 | D-pad | D-pad (turned for the sideways hold) | D-pad |
 | left stick | D-pad | Nunchuk stick |
 | right stick | tilt and pointer | pointer and tilt |
-| B | 2 | A (jump) |
-| A | A | A (jump) |
+| B | 2 | B |
+| A | A | A |
 | Y | 1 | 2 |
-| X | B | shake |
-| L | B | C |
-| ZL | shake | Z |
-| R | shake | 1 |
+| X | B | C |
+| L | B | 1 |
+| ZL | shake | A |
+| R | shake | Z |
 | ZR | shake | B |
 | +, -, HOME | +, -, HOME | +, -, HOME |
-| stick clicks | right is A | left click: remote held upright (tilt to roll) |
+| stick clicks | right is A | right: shake, left: remote held upright (tilt to roll) |
 
 **Motion**, as the games read it:
 
@@ -49,7 +50,7 @@ on ZL and L, pointer on the right stick). It leaves out 1 and 2, so those take t
 - The right stick leans the remote; the pull stays 1 g, so games can read an angle. Sideways, left and right is the steering
   wheel turn (-90 to +90 degrees, the remote controlled door of New Super Mario Bros. Wii opens at +45).
 - Sideways, the pointer shows only while the right stick is pushed, because Metroid: Other M changes its view when the remote
-  is aimed at the screen; the right stick click presses A there. With the Nunchuk the pointer is always on the screen.
+  is aimed at the screen; the right stick click presses A there. With the Nunchuk the pointer is always on the screen, resting in the middle (the SDK's aiming mode, with the sensor bar on top, puts it at 0.2 of the picture height above the middle of the camera: y 281). Aiming up makes the camera's y smaller, as seen on a console.
 - A Pro Controller has no gyroscope and no accelerometer: nothing here follows how it is held.
 
 ## Using it

@@ -2,12 +2,15 @@
 """Writes the table the app and patch_wup.py pick the Pro Controller mode from: one Wii disc ID and one letter per line.
 
 The source is GameTDB's database, https://www.gametdb.com/wiitdb.zip (wiitdb.xml inside). The letter is the controller the Pro
-has to stand for:
+has to stand for, the first that applies, so that games rumble wherever they can:
 
-    c  Classic Controller: the game supports one
-    n  Wii Remote and Nunchuk: the game requires the Nunchuk and has no Classic Controller support
-    r  Wii Remote alone: everything else
     m  MotionPlus is required: a Pro Controller has no gyroscope, so it is not patched
+    n  Wii Remote and Nunchuk: the game takes a Nunchuk, required or not
+    r  Wii Remote alone, held sideways: every other game that takes a Wii Remote
+    c  Classic Controller: only a game that takes no Wii Remote
+
+wii-controls-overrides.txt has the last word, for what the database gets wrong or cannot say (a game played with the remote
+pointed at the screen is "u").
 
 Usage:
     gen_controls.py wiitdb.xml [--out FILE]
@@ -22,17 +25,19 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 logger = logging.getLogger("gen_controls")
-DEFAULT_OUT = Path(__file__).resolve().parent.parent / "TeconMoonWiiVCInjector" / "Assets" / "procon" / "wii-controls.txt"
+HERE = Path(__file__).resolve().parent
+DEFAULT_OUT = HERE.parent / "TeconMoonWiiVCInjector" / "Assets" / "procon" / "wii-controls.txt"
+OVERRIDES = HERE / "wii-controls-overrides.txt"
 DISC_TYPES = ("", "CUSTOM")  # retail Wii discs have no type; custom discs only fill the IDs no retail disc has
 
 
 def mode_of(controls: dict[str, bool]) -> str:
     """The letter for a game, from its controls as {type: required}."""
-    if "classiccontroller" in controls:
-        return "c"
     if controls.get("motionplus"):
         return "m"
-    return "n" if controls.get("nunchuk") else "r"
+    if "nunchuk" in controls:
+        return "n"
+    return "r" if "wiimote" in controls else "c"
 
 
 def table(root: ET.Element) -> dict[str, str]:
@@ -60,7 +65,8 @@ def main(argv: list[str]) -> int:
     if b"<!ENTITY" in data:  # the database declares none; a declared entity could expand without end or read other files
         raise ValueError(f"{args.xml} declares XML entities")
     root = ET.fromstring(data)
-    modes = table(root)
+    overrides = dict(line.split()[:2] for line in OVERRIDES.read_text().splitlines() if line and not line.startswith("#"))
+    modes = table(root) | overrides
     header = f"# Controller each Wii disc needs, from https://www.gametdb.com (version {root[0].get('version')}). See gen_controls.py\n"
     args.out.write_text(header + "".join(f"{disc} {mode}\n" for disc, mode in sorted(modes.items())))
     logger.info("%s: %d discs", args.out, len(modes))

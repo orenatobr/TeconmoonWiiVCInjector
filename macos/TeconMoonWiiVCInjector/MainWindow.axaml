@@ -326,6 +326,7 @@
                     <ComboBoxItem Content="Works as a Classic Controller" />
                     <ComboBoxItem Content="Works as a Wii Remote held sideways" />
                     <ComboBoxItem Content="Works as a Wii Remote with a Nunchuk" />
+                    <ComboBoxItem Content="Works as a Wii Remote pointed at the screen" />
                     <ComboBoxItem Content="Off" />
                   </ComboBox>
                 </Grid>

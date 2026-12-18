@@ -11,9 +11,17 @@ console; neither is the Nunchuk mode.
 ## Modes
 
 One firmware patch each; a package carries one. The app and `patch_wup.py` pick it from the disc ID with `wii-controls.txt`,
-made from [GameTDB](https://www.gametdb.com)'s controller lists: Classic Controller if the game supports one, else Wii Remote
-and Nunchuk if it requires the Nunchuk, else the Wii Remote alone. A game that requires MotionPlus is left unpatched (the Pro
-has no gyroscope), and a disc the table does not know gets the Classic Controller.
+made from [GameTDB](https://www.gametdb.com)'s controller lists. The first of these that the game allows wins, so that it
+rumbles wherever it can (seen on a console: a game does not rumble with a Classic Controller):
+
+1. Wii Remote and Nunchuk, when the game takes a Nunchuk, required or not.
+2. Wii Remote pointed at the screen (only from `wii-controls-overrides.txt`: the database has no orientation).
+3. Wii Remote held sideways.
+4. Classic Controller, only for a game that takes no Wii Remote, and for a disc the table does not know.
+
+A game that requires MotionPlus is left unpatched (the Pro has no gyroscope). `wii-controls-overrides.txt` corrects what the
+database gets wrong: Wario Land: Shake It! has no Nunchuk support, and Punch-Out!! punches with the Nunchuk by shaking each
+hand, which buttons do poorly, so both stay sideways.
 
 | Pro Controller | Wii Remote held sideways | Wii Remote + Nunchuk |
 | --- | --- | --- |
@@ -22,7 +30,7 @@ has no gyroscope), and a disc the table does not know gets the Classic Controlle
 | right stick | tilt and pointer | pointer and tilt |
 | B | 2 | A |
 | A | A | A |
-| Y | 1 | shake |
+| Y | 1 | B |
 | X | B | shake |
 | L | B | C |
 | ZL | shake | Z |

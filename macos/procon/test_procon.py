@@ -962,6 +962,26 @@ class MotionPlus(unittest.TestCase):
         self.assertEqual(self.link.read(0xA600FA, 6)[2], bytes.fromhex("0000a6200005"))
         self.assertEqual(self.link.read(0xA400FA, 6)[2], NUNCHUK_ID)
 
+    def test_an_encrypted_nunchuk_does_not_hide_it(self) -> None:
+        """The SDK gives the Nunchuk a key first; the MotionPlus, before and after it is on, answers plain."""
+        key = bytes(range(0x30, 0x40))
+        link = Link(Firmware(patched_firmware(MOTIONPLUS_PATCH)), Pro())
+        link.handshake()
+        link.connect(key)
+        link.send(bytes([0x12, 0x00, 0x37]))
+        link.report()
+        self.assertEqual(link.read(0xA600FA, 6)[2], bytes.fromhex("0000a6200005"))
+        self.assertEqual(link.read(0xA600FE, 2)[2], b"\x00\x05", "what the SDK reads to find it")
+        self.assertEqual(link.read(0xA60020, 32)[2], gen_mp.calibration())
+        link.write(0xA600F0, b"\x55")
+        link.write(0xA600FE, b"\x05")
+        status = [r for r in (link.report() for _ in range(30)) if r[0] == 0x20]
+        self.assertEqual(len(status), 2)
+        self.assertEqual(link.read(0xA400F0, 16)[2][14:], b"\x05\x05", "plain, mode and type")
+        r = link.report()
+        self.assertEqual((r[0], bool(r[21] & 2) or bool(r[20] & 1)), (0x37, True), "the frames are plain too")
+        self.assertEqual(sorted({link.report()[21] & 2 for _ in range(6)}), [0, 2], "gyroscope and Nunchuk frames alternate")
+
     def test_the_game_can_check_it_with_the_challenge(self) -> None:
         self.activate()
         n, v = gen_mp.CERT_N, gen_mp.SQRT_V ** 2 % gen_mp.CERT_N

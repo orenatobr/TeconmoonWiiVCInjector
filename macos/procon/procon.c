@@ -69,6 +69,11 @@ static struct {
     u32 magic;
     u32 next;
     struct slot slots[SLOTS];
+#if MODE == MOTIONPLUS
+    signed char tn[4]; /* the tuning of the pointer, as steps from the usual value (mp_tune) */
+    unsigned char tsel, tdt;
+    unsigned short tprev;
+#endif
 } g __attribute__((section(".bss.g")));
 
 static void zero(void *p, u32 n)
@@ -497,7 +502,11 @@ static const u16 keys[16] = {0x0002, 0x0008, 0x0800, 0x0400, 0x0100, 0,      0x0
  * A is A, B is B, ZL is B and ZR is A as well; Y shakes and L is 1; with a Nunchuk R is its Z and X its C. The two stick clicks
  * have the rest: the right one is 2 and the left one lets the right stick tilt the remote.
  */
+#if MODE == MOTIONPLUS
+#define SHAKE 0 /* Skyward Sword is played with the gyroscopes: no button shakes, and the code of it is left out */
+#else
 #define SHAKE 0x0020
+#endif
 static const u16 keys[16] = {0x0008, 0x0001, 0x0800, 0,      0x0800, 0,      0x0400, 0x0400,
                              0,      0,      0x0010, 0x8000, 0x1000, 0x0200, 0x0004, 0x0002};
 #endif
@@ -523,7 +532,9 @@ __attribute__((noinline)) static void tilt(const struct slot *s, const u32 *raw,
 #if MODE == MOTIONPLUS
     if (s->mp) { /* the stick sideways turns the remote about the vertical, which the gyroscope sees and gravity does not */
         tx = 0;
-        ty = s->mp_pos[1] * 3 >> 5; /* up and down tilts it, as far as the pointer goes */
+        /* up and down tilts it, as far as the pointer goes, in quarters of a count that alternate: the accelerometer has few steps */
+        ty = s->mp_pos[1] * 3 >> 3;
+        ty = (ty >> 2) + ((g.tdt & 3) < (ty & 3));
     } else if (!upright) { /* before the MotionPlus is on, it is the Nunchuk mode */
         tx = ty = 0;
     }
@@ -559,14 +570,15 @@ __attribute__((noinline)) static void mp_step(struct slot *s, const u32 *raw)
 {
     u32 i;
 
+    g.tdt++;
     for (i = 0; i < 2; i++) {
-        int t = ((int)raw[2 * i + 1] - (int)s->center[2 * i + 1]) >> 2, was = s->mp_pos[i], d, st;
+        int t = ((int)raw[2 * i + 1] - (int)s->center[2 * i + 1]) >> 2, was = s->mp_pos[i], d, st, cap = i ? 250 : 410;
 
-        t = t < -275 ? -275 : t > 275 ? 275 : t;
         if (t > -24 && t < 24)
             t = 0;
-        else if (!i)
-            t = t * 3 >> 1; /* it points further sideways: the pointer has the whole width of the screen to go */
+        else /* sideways it points further (1.5 times): the pointer has the whole width of the screen to go */
+            t = t * (i ? 8 + g.tn[3] : 12 + g.tn[0]) >> 3;
+        t = t < -cap ? -cap : t > cap ? cap : t; /* the dots must stay inside the frame the SDK accepts (x from 26 to 998) */
         d = t - was;
         st = d >> (t * t < was * was ? 4 : 2);
         if (!st && d > 0)
@@ -577,13 +589,38 @@ __attribute__((noinline)) static void mp_step(struct slot *s, const u32 *raw)
 }
 
 /*
+ * Tuning, with the game running: holding L, R, ZL and ZR (the game gets none of the buttons) turns the D-pad and the face buttons
+ * into a panel. X, Y, A and B choose what to change: X how far the pointer goes sideways, Y the gain of the yaw gyroscope, A the gain
+ * of the pitch gyroscope, B how far the pointer goes up and down. D-pad up raises it by a step, down lowers it, left puts all back.
+ * Returns whether the chord is held.
+ */
+__attribute__((noinline)) static u32 mp_tune(u32 k)
+{
+    u32 e = k & ~g.tprev;
+    signed char *p;
+
+    g.tprev = k;
+    if ((k & 0x2284) != 0x2284)
+        return 0;
+    g.tsel = e & 0x08 ? 0 : e & 0x20 ? 1 : e & 0x10 ? 2 : e & 0x40 ? 3 : g.tsel;
+    p = g.tn + g.tsel;
+    if (e & 1 && *p < 7)
+        ++*p;
+    if (e & 0x4000 && *p > -8)
+        --*p;
+    if (e & 2)
+        zero(g.tn, sizeof(g.tn));
+    return 1;
+}
+
+/*
  * The 6 bytes of the extension when a MotionPlus is on: the gyroscopes (fast range), which read how the remote turned in this
  * report (to the right the yaw reading goes down, up the pitch reading goes up: the MotionPlus of Dolphin and of the games), and,
  * with the Nunchuk passed through (mode 5), the Nunchuk's own bytes in every other report with a few bits moved.
  */
 __attribute__((noinline)) static void mp_frame(struct slot *s, u8 *c)
 {
-    u32 yaw = 0x2000 - s->mp_d[0] * GYRO, pitch = 0x2000 + s->mp_d[1] * GYRO, n = c[5];
+    u32 yaw = 0x2000 - s->mp_d[0] * (GYRO + 3 * g.tn[1]), pitch = 0x2000 + s->mp_d[1] * (GYRO + 3 * g.tn[2]), n = c[5];
 
     if (s->mp == 5 && (s->mp_f ^= 1)) {
         c[5] = (n & 0x20) | (n >> 1 & 0x40) | (c[4] & 1) << 7 | (n << 1 & 0x10) | (n << 2 & 0x0c);
@@ -612,6 +649,10 @@ __attribute__((noinline)) static void remote_data(struct slot *s, const u8 *p, u
 
     sticks(s, p, raw);
     k = ~((u32)p[8] << 8 | p[9]) & 0xffff;
+#if MODE == MOTIONPLUS
+    if (s->mp && mp_tune(k)) /* the panel for tuning: the game gets no button */
+        k = 0;
+#endif
     if (k & SHAKE) {
         i = s->tick++ & 15;
         shake = 0x30 + 20 * (i < 8 ? i : 16 - i);
@@ -675,6 +716,9 @@ static int reach(const u8 *axis_bytes, u32 center)
  * screen is at wire y REST_Y (281): with the sensor bar at the bottom (BT.BAR is 0 in the SYSCONF of the console) KPAD's aiming mode
  * puts the cursor where the middle of the two dots is 0.2 of the picture height down, 767 - (767 / 1024 + 0.2) * 512 = 281.
  */
+#if MODE == MOTIONPLUS
+__attribute__((section(".text.mp_dots"))) /* the usual block is wanted for other code */
+#endif
 __attribute__((noinline)) static void dots(u8 *b, u32 n, const struct slot *s, const u8 *p)
 {
     u32 x, y, i, at;

@@ -556,22 +556,24 @@ class SidewaysRemote(unittest.TestCase):
                 self.assertEqual(self.state(sticks=sticks)[0], WII[wii])
 
     def test_the_buttons(self) -> None:
-        for pro, wii in (("b", "two"), ("y", "one"), ("a", "a"), ("x", "b"), ("l", "b"), ("plus", "plus"),
-                         ("minus", "minus"), ("home", "home")):
+        for pro, wii in (("a", "two"), ("b", "one"), ("zr", "a"), ("zl", "b"), ("x", "b"), ("l", "b"),
+                         ("plus", "plus"), ("minus", "minus"), ("home", "home")):
             with self.subTest(pro):
                 self.assertEqual(self.state(PRO[pro])[0], WII[wii])
-        self.assertEqual(self.state(PRO["b"] | PRO["y"] | PRO["up"])[0], WII["two"] | WII["one"] | WII["right"])
+        self.assertEqual(self.state(PRO["a"] | PRO["b"] | PRO["up"])[0], WII["two"] | WII["one"] | WII["right"])
 
     def held(self, buttons: int, reports: int = 200) -> list[tuple[int, int, int]]:
         """The accelerometer readings of consecutive reports while these buttons are held."""
         return [self.state(buttons)[1] for _ in range(reports)]
 
-    def test_zl_zr_and_r_shake_as_the_game_detects_it(self) -> None:
-        for name in ("zl", "zr", "r"):
+    def test_y_and_r_shake_as_the_game_detects_it_and_the_triggers_do_not(self) -> None:
+        for name in ("y", "r"):
             seen = self.held(PRO[name])
             for hz in (60, 100, 150, 200):  # however often the Pro reports
                 with self.subTest(name, hz=hz):
                     self.assertGreaterEqual(game_shakes(seen, hz), 3 * len(seen) // hz)
+        for name in ("zl", "zr"):
+            self.assertEqual(game_shakes(self.held(PRO[name]), 100), 0, name)
         self.assertEqual(game_shakes(self.held(0), 100), 0)
         self.assertEqual(self.state()[1], (0x80, 0x80, 0x9A))
 
@@ -593,7 +595,7 @@ class SidewaysRemote(unittest.TestCase):
         status = self.link.send(bytes([0x15, 0x00]))[0]
         ack = self.link.send(bytes([0x11, 0x12]))[0]
         for r in (status, ack):
-            self.assertEqual(r[1] | r[2] << 8, WII["two"])
+            self.assertEqual(r[1] | r[2] << 8, WII["one"])
 
     def test_tilting_opens_the_remote_controlled_door(self) -> None:
         """d_a_remo_door.cpp opens it at 0x2000 (45 degrees) and closes it again at 0x1000."""

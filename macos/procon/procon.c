@@ -31,6 +31,7 @@ extern void fw_sync_after_write(const void *ptr, u32 len);
 #define REMOTE 1  /* a Wii Remote alone, held sideways */
 #define NUNCHUK 2 /* a Wii Remote and a Nunchuk, the right stick as the pointer */
 #define UPRIGHT 3 /* a Wii Remote alone, pointed at the screen */
+#define MOTIONPLUS 4 /* a Wii Remote with a Nunchuk like NUNCHUK, and a MotionPlus whose gyroscopes follow the right stick */
 #ifndef MODE
 #define MODE CLASSIC
 #endif
@@ -39,7 +40,11 @@ extern void fw_sync_after_write(const void *ptr, u32 len);
 #endif
 #define NOEXT (MODE == REMOTE || MODE == UPRIGHT) /* nothing plugged into the remote */
 
+#if MODE == MOTIONPLUS
+#define SLOTS 4 /* the state of each is larger: four slots fill the same 256 bytes */
+#else
 #define SLOTS 6 /* four controllers, a balance board and one to spare */
+#endif
 #define MAGIC 0x50524f31u /* "PRO1" */
 #define PROBE 2 /* slot.rd_moved: the pending read is our question, not the game's */
 
@@ -52,6 +57,12 @@ struct slot {
     u16 center[4];
     u16 buttons; /* Wii Remote buttons of the last data report, for the other reports that carry them */
     u8 tick;     /* counts reports while a shake button is held */
+#if MODE == MOTIONPLUS
+    /* the MotionPlus: 0 or the mode the game turned it on in (4, or 5 with the Nunchuk), the steps of that turning on, the state
+     * of the challenge and its timer, which of y0 and y1 the game asked for, which report is next, the stick of the last report */
+    u8 mp, mp_ph, mp_cs, mp_x, mp_ct, mp_f;
+    signed char mp_px, mp_py;
+#endif
 };
 
 static struct {
@@ -114,9 +125,67 @@ static void push_ack(struct slot *s, u32 id)
 #if MODE == CLASSIC
 static const u8 calibration[16] = {0xe1, 0x1f, 0x80, 0xe1, 0x1f, 0x80, 0xe1, 0x1f,
                                    0x80, 0xe1, 0x1f, 0x80, 0,    0,    0x55, 0xaa};
-#elif MODE == NUNCHUK
+#elif MODE == NUNCHUK || MODE == MOTIONPLUS
 static const u8 calibration[16] = {0x80, 0x80, 0x80, 0,    0xb3, 0xb3, 0xb3, 0,
                                    0xe0, 0x20, 0x80, 0xe0, 0x20, 0x80, 0xee, 0x43};
+#endif
+
+#if MODE == MOTIONPLUS
+#include "mp_const.h"
+#define MP_INACTIVE(s) (!(s)->mp) /* the MotionPlus answers at 0xA6, not yet at 0xA4 */
+#else
+#define MP_INACTIVE(s) 0
+#endif
+
+#if MODE == MOTIONPLUS
+
+/*
+ * What a game writes to the MotionPlus: 0xA600FE turns it on (4: gyroscopes, 5: with the Nunchuk passed through), 0xA400F0 or a
+ * zero at 0xA400FE turns it off, 0xA400F1 asks for y0 or y1 of the challenge. Turning it on or off drops the extension for a
+ * moment: translate_in sends the status reports for it.
+ */
+__attribute__((noinline)) static void mp_write(struct slot *s, u32 addr, u32 v)
+{
+    if (addr == 0xa600fe && (v | 1) == 5) {
+        s->mp = v;
+        s->mp_ph = 1;
+        s->mp_cs = 0;
+        s->mp_f = 0;
+        s->mp_px = s->mp_py = 0;
+    } else if (s->mp && (addr == 0xa400f0 || (addr == 0xa400fe && !v))) {
+        s->mp = 0;
+        s->mp_ph = 1;
+    } else if (s->mp && addr == 0xa400f1) {
+        s->mp_ct = v & 1;
+        s->mp_cs = 0x14;
+        s->mp_x = 30;
+    }
+}
+
+/* One byte of the registers of the MotionPlus (0xA600xx before it is on, 0xA400xx after). */
+__attribute__((noinline)) static u32 mp_memory(const struct slot *s, u32 a)
+{
+    if (a >= 0x20 && a < 0x40)
+        return mp_calibration[a - 0x20];
+    if (a >= 0x40 && a < 0x50) /* the calibration of the passed through Nunchuk */
+        return calibration[a & 15];
+    if (a >= 0x50 && a < 0x90) {
+        a -= 0x50;
+        if (s->mp_cs == 0x0e)
+            return a < sizeof(mp_x) ? mp_x[a] : 0;
+        if (s->mp_cs == 0x1a)
+            return s->mp_ct ? mp_y1[a] : a < sizeof(mp_y0) ? mp_y0[a] : 0;
+        return 0;
+    }
+    switch (a) {
+    case 0xf7: return s->mp_cs;
+    case 0xfc: return s->mp ? 0xa4 : 0xa6; /* 00 00 A6 20 00 05, then 00 00 A4 20 <mode> 05 */
+    case 0xfd: return 0x20;
+    case 0xfe: return s->mp;
+    case 0xff: return 5;
+    }
+    return 0;
+}
 #endif
 
 /* One byte of the memory the game believes the controller has: EEPROM (reg == 0) or the extension registers. */
@@ -138,6 +207,10 @@ __attribute__((noinline)) static u32 memory(const struct slot *s, u32 reg, u32 a
     (void)s;
     return 0;
 #else
+#if MODE == MOTIONPLUS
+    if ((addr >> 16) == 0xa6 || s->mp)
+        return mp_memory(s, addr & 0xff);
+#endif
     addr &= 0xff;
     if (addr >= 0x20 && addr < 0x40) { /* the extension's calibration, twice, with its two checksum bytes */
         return calibration[addr & 0x0f];
@@ -193,6 +266,9 @@ __attribute__((noinline)) static void translate_out(u8 *r, struct slot *s)
         reg = r[1] & 4;
         addr = (u32)r[2] << 16 | (u32)r[3] << 8 | r[4];
         if (reg) {
+#if MODE == MOTIONPLUS
+            mp_write(s, addr, r[6]);
+#endif
             if (addr == 0xa400f0) {
                 if (r[6] == 0xaa)
                     s->enc = 1;
@@ -238,7 +314,7 @@ __attribute__((noinline)) static void translate_out(u8 *r, struct slot *s)
         }
         if (!s->pro)
             break;
-        if (reg && (NOEXT || (addr >> 16) != 0xa4))
+        if (reg && (NOEXT || ((addr >> 16) != 0xa4 && !(MP_INACTIVE(s) && (addr >> 16) == 0xa6))))
             s->rd_err = 7; /* no extension, motion plus, speaker or infrared camera */
         else if ((reg ? addr & 0xff : addr) + size > 0x100)
             s->rd_err = 8;
@@ -422,6 +498,9 @@ static const u16 keys[16] = {0x0008, 0x0001, 0x0800, 0,      0x0800, 0,      0x0
 #endif
 
 /* How far a stick axis leans the Wii Remote: 26 counts of the accelerometer (1 g) is all the way. */
+#if MODE == MOTIONPLUS
+__attribute__((noinline)) /* one copy only: the code has little room */
+#endif
 static int lean(u32 raw, u32 center)
 {
     int t = ((int)raw - (int)center) * 3 / 128;
@@ -436,7 +515,12 @@ __attribute__((noinline)) static void tilt(const struct slot *s, const u32 *raw,
 {
     int tx = lean(raw[1], s->center[1]), ty = lean(raw[3], s->center[3]), up;
 
-#if MODE != REMOTE
+#if MODE == MOTIONPLUS
+    if (s->mp) /* the stick sideways turns the remote about the vertical, which the gyroscope sees and gravity does not */
+        tx = 0;
+    else if (!upright) /* before the MotionPlus is on, it is the Nunchuk mode */
+        tx = ty = 0;
+#elif MODE != REMOTE
     /* the remote lies still unless the left stick click is held: moving the pointer fast would tilt it by up to 1 g, which
      * Super Mario Galaxy takes for a swing and answers with a spin */
     if (!upright)
@@ -455,6 +539,43 @@ __attribute__((noinline)) static void tilt(const struct slot *s, const u32 *raw,
     a[2] = 0x80 + up;
 #endif
 }
+
+#if MODE == MOTIONPLUS
+#define GYRO 800 /* counts of the 14 bit gyroscopes for a change of one in the lean of the right stick between two reports */
+
+/* The change of a stick position as a gyroscope reading: 0x2000 is still. Coming back to the middle is slow, not a swing. */
+__attribute__((noinline)) static u32 gyro(int now, signed char *was)
+{
+    int d = now - *was, v;
+    if (now * now < *was * *was)
+        d /= 16;
+    *was = now;
+    v = 0x2000 + d * GYRO;
+    return v < 0 ? 0 : v > 0x3fff ? 0x3fff : v;
+}
+
+/*
+ * The 6 bytes of the extension when a MotionPlus is on: the gyroscopes (fast range) that follow how the right stick moves, and,
+ * with the Nunchuk passed through (mode 5), the Nunchuk's own bytes in every other report with a few bits moved.
+ */
+__attribute__((noinline)) static void mp_frame(struct slot *s, u8 *c, const u32 *raw)
+{
+    int x = lean(raw[1], s->center[1]), y = lean(raw[3], s->center[3]);
+    u32 yaw = gyro(x, &s->mp_px), pitch = gyro(y, &s->mp_py), n = c[5];
+
+    if (s->mp == 5 && (s->mp_f ^= 1)) {
+        c[5] = (n & 0x20) | (n >> 1 & 0x40) | (c[4] & 1) << 7 | (n << 1 & 0x10) | (n << 2 & 0x0c);
+        c[4] |= 1;
+        return;
+    }
+    c[0] = yaw;
+    c[1] = 0x2000 & 0xff;
+    c[2] = pitch;
+    c[3] = yaw >> 8 << 2;
+    c[4] = 0x2000 >> 8 << 2 | 1;
+    c[5] = pitch >> 8 << 2 | 2;
+}
+#endif
 
 /*
  * Pro extension bytes to the buttons and accelerometer (5 bytes, h) of a Wii Remote and, in Nunchuk mode, the 6 bytes of the
@@ -497,6 +618,10 @@ __attribute__((noinline)) static void remote_data(struct slot *s, const u8 *p, u
     c[2] = c[3] = shake ? shake : 0x80;
     c[4] = shake ? shake : 0xb3;
     c[5] = 3 ^ ((k >> 9 & 1) | (k >> 3 & 1) << 1); /* Z (R) and C (X), active low */
+#if MODE == MOTIONPLUS
+    if (s->mp)
+        mp_frame(s, c, raw);
+#endif
 #endif
 #endif
     for (i = 0; i < 16; i++)
@@ -603,7 +728,39 @@ __attribute__((noinline)) static u32 data_report(u8 *r, struct slot *s)
     return at + ext;
 }
 
+#if MODE == MOTIONPLUS
+/*
+ * Turning the MotionPlus on or off drops the extension for a moment, and the game waits for it: one report of the Pro becomes a
+ * status report without the extension, a few reports later another one with it. Returns whether r is a status report now.
+ */
+__attribute__((noinline)) static u32 mp_status(u8 *r, struct slot *s)
+{
+    u32 on;
+
+    if (s->mp_ph == 1) {
+        on = 0;
+        s->mp_ph = 2;
+    } else if (++s->mp_ph < 8) {
+        return 0;
+    } else {
+        on = 1;
+        s->mp_ph = 0;
+        s->mp_cs = 2; /* the MotionPlus is preparing the challenge */
+        s->mp_x = 30;
+    }
+    r[0] = 0x20;
+    put_buttons(r, s);
+    r[3] = s->leds | on << 1 | s->spk << 2 | s->ir << 3;
+    r[4] = r[5] = 0;
+    r[6] = 0xc0;
+    return 1;
+}
+#endif
+
 /* Rewrites one input report in place; returns the new length (report ID included) or 0 when it did not change. */
+#if MODE == MOTIONPLUS
+__attribute__((section(".text.mp_translate_in"))) /* a block of its own: the usual one is too small now */
+#endif
 __attribute__((noinline)) static u32 translate_in(u8 *r, struct slot *s)
 {
     u32 i;
@@ -629,6 +786,12 @@ __attribute__((noinline)) static u32 translate_in(u8 *r, struct slot *s)
             r[4] = 0;
         }
     } else if (r[0] == 0x3d) {
+#if MODE == MOTIONPLUS
+        if (s->mp_ph && mp_status(r, s))
+            return 7;
+        if (s->mp_x && !--s->mp_x)
+            s->mp_cs = s->mp_cs == 2 ? 0x0e : 0x1a;
+#endif
         return data_report(r, s);
     }
     return 0;

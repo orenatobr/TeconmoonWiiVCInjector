@@ -118,6 +118,7 @@ public static class BuildEngine
                     {
                         ProControllerMode.SidewaysRemote => "acts as a Wii Remote held sideways",
                         ProControllerMode.RemoteAndNunchuk or ProControllerMode.RemoteAndNunchukWithoutAiming => "acts as a Wii Remote with a Nunchuk",
+                        ProControllerMode.RemoteAndNunchukWithMotionPlus => "acts as a Wii Remote with a Nunchuk and a MotionPlus whose gyroscopes follow the right stick",
                         ProControllerMode.UprightRemote => "acts as a Wii Remote pointed at the screen",
                         _ => "acts as a Classic Controller",
                     }})");

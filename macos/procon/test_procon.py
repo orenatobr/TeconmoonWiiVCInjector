@@ -17,7 +17,10 @@ import struct
 import unittest
 from pathlib import Path
 
+import zlib
+
 import build
+import gen_mp
 
 try:
     from unicorn import UC_ARCH_ARM, UC_HOOK_CODE, UC_MODE_ARM, UC_MODE_BIG_ENDIAN, Uc
@@ -41,6 +44,8 @@ NUNCHUK_PATCH = PATCH.with_name("fw-procon-nunchuk.json")
 NUNCHUK_ID = bytes.fromhex("0000a4200000")
 UPRIGHT_PATCH = PATCH.with_name("fw-procon-upright.json")
 NOAIM_PATCH = PATCH.with_name("fw-procon-nunchuk-noaim.json")
+MOTIONPLUS_PATCH = PATCH.with_name("fw-procon-motionplus.json")
+CALIBRATION_NUNCHUK = bytes.fromhex("808080 00 b3b3b3 00 e02080 e02080 ee43".replace(" ", ""))
 
 
 def patched_firmware(patch: Path = PATCH) -> bytes:
@@ -297,7 +302,7 @@ class ProController(unittest.TestCase):
                 self.assertEqual(link.connect(), CLASSIC_ID)
 
     def test_an_original_wii_remote_keeps_its_own_answers(self) -> None:
-        for patch, extension in ((p, e) for p in (PATCH, REMOTE_PATCH, NUNCHUK_PATCH, UPRIGHT_PATCH, NOAIM_PATCH) for e in (None, CLASSIC_ID)):
+        for patch, extension in ((p, e) for p in (PATCH, REMOTE_PATCH, NUNCHUK_PATCH, UPRIGHT_PATCH, NOAIM_PATCH, MOTIONPLUS_PATCH) for e in (None, CLASSIC_ID)):
             with self.subTest(patch=patch.name, extension=extension):
                 self.fw = Firmware(patched_firmware(patch))
                 link = Link(self.fw, Remote(extension))
@@ -904,13 +909,151 @@ class NunchukWithoutAiming(unittest.TestCase):
 
 
 @unittest.skipUnless(Uc and FW.is_file(), "needs unicorn and the r590 fw.img")
+class MotionPlus(unittest.TestCase):
+    """The patch for a game that needs a Wii MotionPlus (Skyward Sword): a Nunchuk, and gyroscopes that follow the right stick."""
+
+    def setUp(self) -> None:
+        self.link = Link(Firmware(patched_firmware(MOTIONPLUS_PATCH)), Pro())
+        self.assertEqual(self.link.handshake(), [(8, 0), (0, 56), (0, 56), (0, 42)])
+        self.assertEqual(self.link.connect(), NUNCHUK_ID, "the Nunchuk is passed through while the MotionPlus is off")
+        self.link.send(bytes([0x12, 0x00, 0x37]))
+        self.link.report()  # the resting position of the sticks
+
+    def state(self, sticks: tuple[int, int, int, int] = (0, 0, 0, 0), buttons: int = 0) -> bytes:
+        self.link.pro.buttons = 0xFFFF & ~buttons
+        self.link.pro.sticks = [0x800 + d for d in sticks]
+        return self.link.report()
+
+    def activate(self, mode: int = 5) -> list[bytes]:
+        """What a game does, then the reports until the extension is back; returns the two status reports."""
+        self.link.write(0xA600F0, b"\x55")
+        self.link.write(0xA600FE, bytes([mode]))
+        status = []
+        for _ in range(30):
+            r = self.state()
+            if r[0] == 0x20:
+                status.append(r)
+            if len(status) == 2:
+                break
+        return status
+
+    def ext(self, report: bytes) -> bytes:
+        self.assertEqual((report[0], len(report)), (0x37, 22))
+        return report[16:22]
+
+    def test_it_is_found_before_it_is_turned_on(self) -> None:
+        self.assertEqual(self.link.read(0xA600FA, 6)[2], bytes.fromhex("0000a6200005"))
+        calibration = self.link.read(0xA60020, 32)[2]
+        self.assertEqual(calibration, gen_mp.calibration())
+        crc = zlib.crc32(calibration[:14] + calibration[16:30])
+        self.assertEqual((calibration[14:16], calibration[30:32]), (struct.pack(">H", crc >> 16), struct.pack(">H", crc & 0xFFFF)))
+        self.assertEqual(self.link.read(0xA400FA, 6)[2], NUNCHUK_ID, "the Nunchuk answers through it")
+
+    def test_it_drops_out_and_comes_back_when_it_is_turned_on(self) -> None:
+        first, second = self.activate()
+        self.assertEqual((first[0], first[3] & 0x02, second[0], second[3] & 0x02), (0x20, 0, 0x20, 0x02))
+        self.assertEqual(len(first), 7)
+        self.assertEqual(self.link.read(0xA400FA, 6)[2], bytes.fromhex("0000a4200505"))
+        self.assertEqual(self.link.read(0xA600FA, 6)[0], 7, "it no longer answers at 0xA6")
+        self.activate  # noqa: B018 (the game can turn it off again)
+        self.link.write(0xA400F0, b"\x55")
+        status = [self.state() for _ in range(12)]
+        self.assertEqual([r[0] for r in status].count(0x20), 2)
+        self.assertEqual(self.link.read(0xA600FA, 6)[2], bytes.fromhex("0000a6200005"))
+        self.assertEqual(self.link.read(0xA400FA, 6)[2], NUNCHUK_ID)
+
+    def test_the_game_can_check_it_with_the_challenge(self) -> None:
+        self.activate()
+        n, v = gen_mp.CERT_N, gen_mp.SQRT_V ** 2 % gen_mp.CERT_N
+        self.assertEqual(self.link.read(0xA400F7, 1)[2], b"\x02", "preparing x")
+        for _ in range(40):
+            self.state()
+        self.assertEqual(self.link.read(0xA400F7, 1)[2], b"\x0e", "x is ready")
+        x = int.from_bytes(self.link.read(0xA40050, 64)[2], "little")
+        for kind in (0, 1):
+            self.link.write(0xA400F1, bytes([kind]))
+            self.assertEqual(self.link.read(0xA400F7, 1)[2], b"\x14", "preparing y")
+            for _ in range(40):
+                self.state()
+            self.assertEqual(self.link.read(0xA400F7, 1)[2], b"\x1a", "y is ready")
+            y = int.from_bytes(self.link.read(0xA40050, 64)[2], "little")
+            self.assertEqual(y * y % n, x if kind == 0 else x * v % n, f"y{kind}")
+
+    def test_it_sends_the_gyroscopes_and_the_nunchuk_in_turn(self) -> None:
+        self.activate(5)
+        frames = [self.ext(self.state()) for _ in range(6)]
+        is_mp = [bool(f[5] & 2) for f in frames]
+        self.assertIn(is_mp, ([True, False] * 3, [False, True] * 3))
+        for f in frames:
+            self.assertEqual(f[4] & 1, 1, "the extension is connected")
+            if f[5] & 2:
+                self.assertEqual((f[0], f[1], f[2], f[3] & 0xFC, f[4] & 0xFC, f[5] & 0xFC), (0, 0, 0, 0x80, 0x80, 0x80), "still")
+            else:  # the Nunchuk, its stick in the middle and no button: C and Z are bits 3 and 2 of byte 5, active low
+                self.assertEqual((f[0], f[1], f[5] & 0x0C), (0x80, 0x80, 0x0C))
+        self.assertEqual(self.link.read(0xA40040, 16)[2], CALIBRATION_NUNCHUK, "its calibration is still there")
+
+    def test_the_nunchuk_buttons_and_stick_pass_through(self) -> None:
+        self.activate(5)
+        for buttons, bits in ((PRO["r"], 0x08), (PRO["x"], 0x04), (PRO["r"] | PRO["x"], 0x00), (0, 0x0C)):
+            self.link.pro.sticks = [0x800 + 1100, 0x800, 0x800 - 1100, 0x800]
+            frames = [self.ext(self.state((1100, 0, -1100, 0), buttons)) for _ in range(4)]
+            nunchuk = next(f for f in frames if not f[5] & 2)
+            self.assertEqual((nunchuk[0], nunchuk[1], nunchuk[5] & 0x0C), (231, 24, bits), buttons)
+
+    def test_without_passthrough_every_report_is_the_gyroscopes(self) -> None:
+        self.activate(4)
+        self.assertEqual(self.link.read(0xA400FA, 6)[2], bytes.fromhex("0000a4200405"))
+        self.assertTrue(all(self.ext(self.state())[5] & 2 for _ in range(6)))
+
+    def gyro(self, sticks: tuple[int, int, int, int]) -> tuple[int, int, int]:
+        """Yaw, roll and pitch of the next gyroscope frame, as the 14 bit numbers a game reads."""
+        for _ in range(2):
+            f = self.ext(self.state(sticks))
+            if f[5] & 2:
+                return (f[0] | (f[3] >> 2) << 8, f[1] | (f[4] >> 2) << 8, f[2] | (f[5] >> 2) << 8)
+        raise AssertionError("no gyroscope frame")
+
+    def test_a_flick_of_the_right_stick_is_a_swing_and_coming_back_is_not(self) -> None:
+        self.activate(4)
+        for _ in range(3):
+            self.gyro((0, 0, 0, 0))
+        yaw, roll, pitch = self.gyro((0, 1100, 0, 0))  # the stick goes all the way to the right in one report
+        self.assertEqual((roll, pitch), (0x2000, 0x2000))
+        self.assertGreater(abs(yaw - 0x2000), 3000, "a swing is a large reading")
+        for _ in range(3):
+            self.assertEqual(self.gyro((0, 1100, 0, 0)), (0x2000, 0x2000, 0x2000), "held, it is still")
+        back = self.gyro((0, 0, 0, 0))
+        self.assertLess(abs(back[0] - 0x2000), abs(yaw - 0x2000) // 3, "coming back is slower than the swing")
+        _, _, pitch = self.gyro((0, 0, 0, 1100))
+        self.assertGreater(abs(pitch - 0x2000), 3000)
+
+    def test_the_pitch_is_seen_by_gravity_but_the_yaw_is_not(self) -> None:
+        self.activate(4)
+        self.assertEqual(self.state()[3:6], bytes([0x80, 0x80, 0x9A]))
+        self.assertEqual(self.state((0, 1100, 0, 0))[3:6], bytes([0x80, 0x80, 0x9A]), "yaw does not tilt it")
+        self.assertEqual(self.state((0, 0, 0, 1100))[3:6], bytes([0x80, 0x67, 0x87]), "pitch does")
+
+    def test_before_it_is_turned_on_the_patch_is_the_nunchuk_mode(self) -> None:
+        other = Link(Firmware(patched_firmware(NUNCHUK_PATCH)), Pro())
+        other.handshake()
+        other.connect()
+        other.send(bytes([0x12, 0x00, 0x37]))
+        other.report()
+        for buttons, sticks, clicks in ((0, (0, 0, 0, 0), 0xC3), (PRO["a"] | PRO["y"], (900, -300, 1100, 700), 0xC3),
+                                         (PRO["zr"], (0, 1100, 0, 1100), 0xC3 & ~2), (0, (0, 0, 0, 1100), 0xC3 & ~1)):
+            for link in (self.link, other):
+                link.pro.buttons, link.pro.sticks, link.pro.clicks = 0xFFFF & ~buttons, [0x800 + d for d in sticks], clicks
+            self.assertEqual(self.link.report(), other.report(), (buttons, sticks, clicks))
+
+
+@unittest.skipUnless(Uc and FW.is_file(), "needs unicorn and the r590 fw.img")
 class Rumble(unittest.TestCase):
     """The motor bit of every output report must reach the Pro, whatever the report is rewritten into."""
 
     def test_the_motor_bit_survives_in_every_mode(self) -> None:
         reports = (bytes([0x10, 1]), bytes([0x11, 0x11]), bytes([0x12, 1, 0x34]), bytes([0x13, 5]), bytes([0x14, 5]),
                    bytes([0x15, 1]), bytes([0x16, 5, 0xA4, 0, 0xF0, 1, 0x55]) + bytes(15), bytes([0x17, 5, 0xA4, 0, 0xFA, 0, 6]))
-        for patch in (PATCH, REMOTE_PATCH, NUNCHUK_PATCH, UPRIGHT_PATCH, NOAIM_PATCH):
+        for patch in (PATCH, REMOTE_PATCH, NUNCHUK_PATCH, UPRIGHT_PATCH, NOAIM_PATCH, MOTIONPLUS_PATCH):
             fw = Firmware(patched_firmware(patch))
             Link(fw, Pro()).handshake()
             for r in reports:

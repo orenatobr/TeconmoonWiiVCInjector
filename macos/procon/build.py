@@ -38,7 +38,8 @@ MODES = (("", "a Classic Controller", 0, ()), ("-remote", "a Wii Remote held sid
          ("-nunchuk", "a Wii Remote and a Nunchuk", 2, ()),
          ("-upright", "a Wii Remote pointed at the screen", 3, ()),
          # a game that does not turn on KPAD's aiming mode has the middle of the screen at the middle of the camera
-         ("-nunchuk-noaim", "a Wii Remote and a Nunchuk, pointer centred for a game without aiming mode", 2, ("-DREST_Y=384",)))
+         ("-nunchuk-noaim", "a Wii Remote and a Nunchuk, pointer centred for a game without aiming mode", 2, ("-DREST_Y=384",)),
+         ("-motionplus", "a Wii Remote with a MotionPlus and a Nunchuk", 4, ("-fdata-sections",)))
 HOOK_IN = 0x138B1736  # in the USB completion: "ldr r2,[r5,#8]; ldrb r3,[r2,#8]; cmp r3,#0xa1; beq"
 HOOK_OUT = 0x138B57D6  # in the bulk transfer of the game: "bl output_activity"
 STUBS = (0x138B6598, 0x138B6A84)  # printf and snprintf of the module

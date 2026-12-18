@@ -1025,33 +1025,54 @@ class MotionPlus(unittest.TestCase):
         self.assertEqual(self.link.read(0xA400FA, 6)[2], bytes.fromhex("0000a4200405"))
         self.assertTrue(all(self.ext(self.state())[5] & 2 for _ in range(6)))
 
-    def gyro(self, sticks: tuple[int, int, int, int]) -> tuple[int, int, int]:
-        """Yaw, roll and pitch of the next gyroscope frame, as the 14 bit numbers a game reads."""
-        for _ in range(2):
-            f = self.ext(self.state(sticks))
-            if f[5] & 2:
-                return (f[0] | (f[3] >> 2) << 8, f[1] | (f[4] >> 2) << 8, f[2] | (f[5] >> 2) << 8)
-        raise AssertionError("no gyroscope frame")
+    def sweep(self, sticks: tuple[int, int, int, int], reports: int) -> list[tuple[int, int, int, int]]:
+        """Reports in the gyroscope mode with the camera on: (yaw, pitch, x of the first dot, y of the first dot) of each."""
+        out = []
+        for _ in range(reports):
+            r = self.state(sticks)
+            f = self.ext(r)
+            dots = basic_dots(r[6:16])
+            out.append((f[0] | (f[3] >> 2) << 8, f[2] | (f[5] >> 2) << 8, dots[0][0], dots[0][1]))
+        return out
 
-    def test_a_flick_of_the_right_stick_is_a_swing_and_coming_back_is_not(self) -> None:
+    def start(self) -> None:
         self.activate(4)
-        for _ in range(3):
-            self.gyro((0, 0, 0, 0))
-        yaw, roll, pitch = self.gyro((0, 1100, 0, 0))  # the stick goes all the way to the right in one report
-        self.assertEqual((roll, pitch), (0x2000, 0x2000))
-        self.assertGreater(abs(yaw - 0x2000), 3000, "a swing is a large reading")
-        for _ in range(3):
-            self.assertEqual(self.gyro((0, 1100, 0, 0)), (0x2000, 0x2000, 0x2000), "held, it is still")
-        back = self.gyro((0, 0, 0, 0))
-        self.assertLess(abs(back[0] - 0x2000), abs(yaw - 0x2000) // 3, "coming back is slower than the swing")
-        _, _, pitch = self.gyro((0, 0, 0, 1100))
-        self.assertGreater(abs(pitch - 0x2000), 3000)
+        for command in (0x13, 0x1A):
+            self.link.send(bytes([command, 0x06]))
+        self.sweep((0, 0, 0, 0), 3)
 
-    def test_the_pitch_is_seen_by_gravity_but_the_yaw_is_not(self) -> None:
-        self.activate(4)
+    def test_the_gyroscopes_agree_with_the_pointer_and_with_gravity(self) -> None:
+        """What the game integrates from the gyroscopes is where the camera sees the pointer, as on a real remote."""
+        self.start()
+        to_right, back = self.sweep((0, 1100, 0, 0), 80), self.sweep((0, 0, 0, 0), 120)
+        turned = 0
+        for yaw, _, x, _ in to_right + back:
+            turned += (0x2000 - yaw) / 15  # pixels the remote has turned to the right, from the gyroscope
+            self.assertAlmostEqual(turned, 445 - x, delta=1.5, msg="the pointer is where the gyroscope says")
+        self.assertEqual(to_right[-1][2], 445 - 412, "all the way to the right, and further than the stick alone went")
+        self.assertEqual(back[-1][2], 445, "and back in the middle")
+        self.assertTrue(all(yaw < 0x2000 for yaw, *_ in to_right[:5]), "turning right lowers the yaw reading")
+        self.assertLess(max(abs(yaw - 0x2000) for yaw, *_ in back) * 3, max(abs(yaw - 0x2000) for yaw, *_ in to_right),
+                        "coming back is slower than going out")
+
+    def test_up_is_a_pitch_up_that_gravity_sees_and_sideways_is_not(self) -> None:
+        self.start()
+        up = self.sweep((0, 0, 0, 1100), 80)
+        self.assertTrue(all(pitch >= 0x2000 for _, pitch, *_ in up), "up raises the pitch reading")
+        self.assertEqual(up[-1][3], 281 - 275, "and the pointer goes up")
+        self.assertEqual(self.state((0, 0, 0, 1100))[3:6], bytes([0x80, 0x99, 0x87]), "the long axis reads more gravity")
+        for _ in range(120):
+            self.state()
         self.assertEqual(self.state()[3:6], bytes([0x80, 0x80, 0x9A]))
-        self.assertEqual(self.state((0, 1100, 0, 0))[3:6], bytes([0x80, 0x80, 0x9A]), "yaw does not tilt it")
-        self.assertEqual(self.state((0, 0, 0, 1100))[3:6], bytes([0x80, 0x67, 0x87]), "pitch does")
+        for _ in range(80):
+            report = self.state((0, 1100, 0, 0))
+        self.assertEqual(report[3:6], bytes([0x80, 0x80, 0x9A]), "turning sideways does not tilt it")
+
+    def test_the_noise_of_a_resting_stick_is_not_a_swing(self) -> None:
+        self.start()
+        readings = self.sweep((0, 30, 0, -30), 20) + self.sweep((0, -30, 0, 30), 20) + self.sweep((0, 20, 0, 10), 20)
+        self.assertEqual({(yaw, pitch) for yaw, pitch, *_ in readings}, {(0x2000, 0x2000)})
+        self.assertEqual({(x, y) for *_, x, y in readings}, {(445, 281)})
 
     def test_before_it_is_turned_on_the_patch_is_the_nunchuk_mode(self) -> None:
         other = Link(Firmware(patched_firmware(NUNCHUK_PATCH)), Pro())

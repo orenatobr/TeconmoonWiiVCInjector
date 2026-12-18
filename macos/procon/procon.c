@@ -61,7 +61,7 @@ struct slot {
     /* the MotionPlus: 0 or the mode the game turned it on in (4, or 5 with the Nunchuk), the steps of that turning on, the state
      * of the challenge and its timer, which of y0 and y1 the game asked for, which report is next, the stick of the last report */
     u8 mp, mp_ph, mp_cs, mp_x, mp_ct, mp_f;
-    signed char mp_px, mp_py;
+    short mp_pos[2], mp_d[2]; /* where the remote the right stick stands for points (camera pixels) and how far it moved */
 #endif
 };
 
@@ -132,9 +132,11 @@ static const u8 calibration[16] = {0x80, 0x80, 0x80, 0,    0xb3, 0xb3, 0xb3, 0,
 
 #if MODE == MOTIONPLUS
 #include "mp_const.h"
+#define MP_ON(s) ((s)->mp)
 #define MP_INACTIVE(s) (!(s)->mp) /* the MotionPlus answers at 0xA6, not yet at 0xA4 */
 #define MP_PLAIN(s) ((s)->rd_addr >> 16 == 0xa6) /* the MotionPlus does not encrypt, whatever the Nunchuk behind it does */
 #else
+#define MP_ON(s) 0
 #define MP_INACTIVE(s) 0
 #define MP_PLAIN(s) 0
 #endif
@@ -154,7 +156,7 @@ __attribute__((noinline)) static void mp_write(struct slot *s, u32 addr, u32 v)
         s->mp_ph = 1;
         s->mp_cs = 0;
         s->mp_f = 0;
-        s->mp_px = s->mp_py = 0;
+        s->mp_pos[0] = s->mp_pos[1] = s->mp_d[0] = s->mp_d[1] = 0;
     } else if (s->mp && (addr == 0xa400f0 || (addr == 0xa400fe && !v))) {
         s->mp = 0;
         s->mp_ph = 1;
@@ -519,10 +521,12 @@ __attribute__((noinline)) static void tilt(const struct slot *s, const u32 *raw,
     int tx = lean(raw[1], s->center[1]), ty = lean(raw[3], s->center[3]), up;
 
 #if MODE == MOTIONPLUS
-    if (s->mp) /* the stick sideways turns the remote about the vertical, which the gyroscope sees and gravity does not */
+    if (s->mp) { /* the stick sideways turns the remote about the vertical, which the gyroscope sees and gravity does not */
         tx = 0;
-    else if (!upright) /* before the MotionPlus is on, it is the Nunchuk mode */
+        ty = s->mp_pos[1] * 3 >> 5; /* up and down tilts it, as far as the pointer goes */
+    } else if (!upright) { /* before the MotionPlus is on, it is the Nunchuk mode */
         tx = ty = 0;
+    }
 #elif MODE != REMOTE
     /* the remote lies still unless the left stick click is held: moving the pointer fast would tilt it by up to 1 g, which
      * Super Mario Galaxy takes for a swing and answers with a spin */
@@ -538,33 +542,48 @@ __attribute__((noinline)) static void tilt(const struct slot *s, const u32 *raw,
     (void)upright;
 #else
     a[0] = 0x80 - tx; /* pointed at the screen, buttons up: what the Star Ball of Galaxy reads (SphereAccelSensorController) */
-    a[1] = 0x80 - ty;
+    a[1] = MP_ON(s) ? 0x80 + ty : 0x80 - ty; /* a remote that points up reads gravity on its long axis */
     a[2] = 0x80 + up;
 #endif
 }
 
 #if MODE == MOTIONPLUS
-#define GYRO 800 /* counts of the 14 bit gyroscopes for a change of one in the lean of the right stick between two reports */
+#define GYRO 15 /* gyroscope counts for a pixel the pointer moves between two reports: 0.04 degrees a pixel, 100 reports a second */
 
-/* The change of a stick position as a gyroscope reading: 0x2000 is still. Coming back to the middle is slow, not a swing. */
-__attribute__((noinline)) static u32 gyro(int now, signed char *was)
+/*
+ * The remote that the right stick stands for. It follows the stick through a filter, quickly going out and slowly coming back
+ * (a swing out and a slow return, not two swings), and the pointer, the accelerometer and the gyroscopes all come from where it
+ * points, so that they agree as the sensors of a real remote do. The noise of a resting stick is not a movement.
+ */
+__attribute__((noinline)) static void mp_step(struct slot *s, const u32 *raw)
 {
-    int d = now - *was, v;
-    if (now * now < *was * *was)
-        d /= 16;
-    *was = now;
-    v = 0x2000 + d * GYRO;
-    return v < 0 ? 0 : v > 0x3fff ? 0x3fff : v;
+    u32 i;
+
+    for (i = 0; i < 2; i++) {
+        int t = ((int)raw[2 * i + 1] - (int)s->center[2 * i + 1]) >> 2, was = s->mp_pos[i], d, st;
+
+        t = t < -275 ? -275 : t > 275 ? 275 : t;
+        if (t > -24 && t < 24)
+            t = 0;
+        else if (!i)
+            t = t * 3 >> 1; /* it points further sideways: the pointer has the whole width of the screen to go */
+        d = t - was;
+        st = d >> (t * t < was * was ? 4 : 2);
+        if (!st && d > 0)
+            st = 1; /* a negative d never shifts to zero */
+        s->mp_d[i] = st;
+        s->mp_pos[i] = was + st;
+    }
 }
 
 /*
- * The 6 bytes of the extension when a MotionPlus is on: the gyroscopes (fast range) that follow how the right stick moves, and,
+ * The 6 bytes of the extension when a MotionPlus is on: the gyroscopes (fast range), which read how the remote turned in this
+ * report (to the right the yaw reading goes down, up the pitch reading goes up: the MotionPlus of Dolphin and of the games), and,
  * with the Nunchuk passed through (mode 5), the Nunchuk's own bytes in every other report with a few bits moved.
  */
-__attribute__((noinline)) static void mp_frame(struct slot *s, u8 *c, const u32 *raw)
+__attribute__((noinline)) static void mp_frame(struct slot *s, u8 *c)
 {
-    int x = lean(raw[1], s->center[1]), y = lean(raw[3], s->center[3]);
-    u32 yaw = gyro(x, &s->mp_px), pitch = gyro(y, &s->mp_py), n = c[5];
+    u32 yaw = 0x2000 - s->mp_d[0] * GYRO, pitch = 0x2000 + s->mp_d[1] * GYRO, n = c[5];
 
     if (s->mp == 5 && (s->mp_f ^= 1)) {
         c[5] = (n & 0x20) | (n >> 1 & 0x40) | (c[4] & 1) << 7 | (n << 1 & 0x10) | (n << 2 & 0x0c);
@@ -597,6 +616,10 @@ __attribute__((noinline)) static void remote_data(struct slot *s, const u8 *p, u
         i = s->tick++ & 15;
         shake = 0x30 + 20 * (i < 8 ? i : 16 - i);
     }
+#if MODE == MOTIONPLUS
+    if (s->mp)
+        mp_step(s, raw);
+#endif
     tilt(s, raw, !(p[10] & 2), h + 2); /* the left stick click holds the remote upright, to roll by tilting */
 #if MODE == REMOTE
     if ((int)raw[2] - s->center[2] > PUSH) /* the left stick doubles as the D-pad */
@@ -623,7 +646,7 @@ __attribute__((noinline)) static void remote_data(struct slot *s, const u8 *p, u
     c[5] = 3 ^ ((k >> 9 & 1) | (k >> 3 & 1) << 1); /* Z (R) and C (X), active low */
 #if MODE == MOTIONPLUS
     if (s->mp)
-        mp_frame(s, c, raw);
+        mp_frame(s, c);
 #endif
 #endif
 #endif
@@ -658,6 +681,12 @@ __attribute__((noinline)) static void dots(u8 *b, u32 n, const struct slot *s, c
 
     x = reach(p + 2, s->center[1]); /* the resting position is known: a data report has been read */
     y = reach(p + 6, s->center[3]);
+    if (MP_ON(s)) { /* the remote the stick stands for, as the gyroscopes and the accelerometer have it */
+#if MODE == MOTIONPLUS
+        x = s->mp_pos[0];
+        y = s->mp_pos[1];
+#endif
+    }
     /* sideways, a resting stick is a remote not aimed at the screen: Metroid: Other M changes its view when it is */
     if (MODE == REMOTE && x + 40 < 80u && y + 40 < 80u)
         return;

@@ -9,7 +9,7 @@ backup folder first.
 Needs python3 with pycryptodome. No keys, no other tools.
 
 Usage:
-    patch_wup.py WUP [WUP ...] --backup DIR [--mode auto|nunchuk|upright|remote|classic]
+    patch_wup.py WUP [WUP ...] --backup DIR [--mode auto|nunchuk|nunchuk-noaim|upright|remote|classic]
     patch_wup.py WUP [WUP ...] --restore DIR
 """
 
@@ -35,8 +35,8 @@ from fix_wup import TITLE_KEY, decrypt_content, iv_for, parse_fst, read_tmd  # n
 ASSETS = HERE.parent / "TeconMoonWiiVCInjector" / "Assets" / "procon"
 # the letter of a disc in the table: what the Pro stands for there ("m", MotionPlus, has no patch)
 PATCHES = {"c": ASSETS / "fw-procon.json", "r": ASSETS / "fw-procon-remote.json", "n": ASSETS / "fw-procon-nunchuk.json",
-           "u": ASSETS / "fw-procon-upright.json"}
-MODES = {"classic": "c", "remote": "r", "nunchuk": "n", "upright": "u"}
+           "u": ASSETS / "fw-procon-upright.json", "f": ASSETS / "fw-procon-nunchuk-noaim.json"}
+MODES = {"classic": "c", "remote": "r", "nunchuk": "n", "upright": "u", "nunchuk-noaim": "f"}
 TABLE = ASSETS / "wii-controls.txt"
 logger = logging.getLogger("patch_wup")
 

@@ -19,6 +19,11 @@ public enum ProControllerMode
     UprightRemote,
     /// <summary>The package is not patched.</summary>
     Off,
+    /// <summary>
+    /// A Wii Remote with a Nunchuk for a game that does not turn on the aiming mode of KPAD (the pointer rests in the middle of
+    /// the camera). Not in the window's list: only the table of games picks it.
+    /// </summary>
+    RemoteAndNunchukWithoutAiming,
 }
 
 /// <summary>
@@ -49,6 +54,7 @@ public static class ProControllerPatch
         ProControllerMode.SidewaysRemote => "fw-procon-remote.json",
         ProControllerMode.RemoteAndNunchuk => "fw-procon-nunchuk.json",
         ProControllerMode.UprightRemote => "fw-procon-upright.json",
+        ProControllerMode.RemoteAndNunchukWithoutAiming => "fw-procon-nunchuk-noaim.json",
         _ => throw new ArgumentOutOfRangeException(nameof(mode), mode, "this mode has no patch"),
     });
 
@@ -64,6 +70,7 @@ public static class ProControllerPatch
             "r" => ProControllerMode.SidewaysRemote,
             "n" => ProControllerMode.RemoteAndNunchuk,
             "u" => ProControllerMode.UprightRemote,
+            "f" => ProControllerMode.RemoteAndNunchukWithoutAiming,
             "m" => ProControllerMode.Off,
             _ => ProControllerMode.Classic,
         };

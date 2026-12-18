@@ -117,7 +117,7 @@ public static class BuildEngine
                     Emit($"Wii U Pro Controller patched into fw.img ({mode switch
                     {
                         ProControllerMode.SidewaysRemote => "acts as a Wii Remote held sideways",
-                        ProControllerMode.RemoteAndNunchuk => "acts as a Wii Remote with a Nunchuk",
+                        ProControllerMode.RemoteAndNunchuk or ProControllerMode.RemoteAndNunchukWithoutAiming => "acts as a Wii Remote with a Nunchuk",
                         ProControllerMode.UprightRemote => "acts as a Wii Remote pointed at the screen",
                         _ => "acts as a Classic Controller",
                     }})");

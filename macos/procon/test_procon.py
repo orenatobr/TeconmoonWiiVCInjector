@@ -1048,12 +1048,12 @@ class MotionPlus(unittest.TestCase):
         self.start()
         turned = 0.0
         for yaw, _, x, _ in self.sweep((0, 600, 0, 0), 60) + self.sweep((0, 0, 0, 0), 100):
-            turned += (0x2000 - yaw) / 20  # pixels the remote has turned to the right, from the gyroscope
+            turned += (0x2000 - yaw) / 32  # pixels the remote has turned to the right, from the gyroscope
             self.assertAlmostEqual(turned, 445 - x, delta=1.5, msg="the dots are where the gyroscope says")
         self.assertEqual(turned, 0, "and everything comes back")
         out = self.sweep((0, 1100, 0, 0), 80)
         self.assertEqual(out[-1][2], self.NO_DOTS, "all the way to the right there is no dot: the SDK would drop it")
-        turned = sum((0x2000 - yaw) / 20 for yaw, *_ in out)
+        turned = sum((0x2000 - yaw) / 32 for yaw, *_ in out)
         self.assertAlmostEqual(turned, 600, delta=2, msg="but the gyroscopes went on, to 25 degrees")
         self.assertTrue(all(yaw < 0x2000 for yaw, *_ in out[:5]), "turning right lowers the yaw reading")
         back = self.sweep((0, 0, 0, 0), 120)
@@ -1067,11 +1067,13 @@ class MotionPlus(unittest.TestCase):
         seen = [self.state((0, 0, 0, 300)) for _ in range(8)]
         self.assertEqual({r[3:6] for r in seen}, {bytes([0x80, 0x7D, 0x99])}, "159 pixels are 6.8 degrees, 3 counts of gravity")
         self.assertEqual(basic_dots(seen[0][6:16])[0][1], 281 - 159, "and the pointer goes up")
+        back = [self.state() for _ in range(30)]
+        self.assertEqual(basic_dots(back[-1][6:16])[0][1], 281, "and it comes back to the middle as fast as it went, in 30 reports")
+        self.sweep((0, 0, 0, 300), 80)
         self.sweep((0, 0, 0, 1100), 80)
         seen = [self.state((0, 0, 0, 1100)) for _ in range(8)]
         self.assertEqual({r[3] for r in seen}, {0x80}, "the long axis reads less: positive is backwards, in quarters of a count")
-        self.assertEqual({r[4] for r in seen}, {0x80 - 11, 0x80 - 12})
-        self.assertAlmostEqual(sum(r[4] for r in seen) / 8, 0x80 - 11.25, delta=0.3)
+        self.assertEqual({r[4] for r in seen}, {0x80 - 11}, "to the nearest count, and steady: a flicker would be noise")
         self.assertEqual(basic_dots(seen[0][6:16])[0][1], self.NO_DOTS, "beyond the frame there is no dot")
         # let go: gravity is level at once (the SDK filters it, and the revision to gravity must not pull the pitch back), the
         # gyroscopes bring the remote back more slowly
@@ -1095,12 +1097,12 @@ class MotionPlus(unittest.TestCase):
         self.start()
         r = self.state(buttons=self.CHORD | PRO["a"] | PRO["up"])
         self.assertEqual(r[1:3], b"\x00\x00", "the game gets no button while the panel is up")
-        # Y chooses the yaw gain; two steps up make it 26 counts a pixel instead of 20
+        # Y chooses the yaw gain; two steps up make it 38 counts a pixel instead of 32
         self.press(PRO["y"])
         for _ in range(2):
             self.press(PRO["up"])
         to_right = self.sweep((0, 600, 0, 0), 60)
-        turned = sum((0x2000 - yaw) / 26 for yaw, *_ in to_right)
+        turned = sum((0x2000 - yaw) / 38 for yaw, *_ in to_right)
         self.assertEqual(to_right[-1][2], 445 - 328)
         self.assertAlmostEqual(turned, 328, delta=2)
         # X chooses the reach sideways; eight steps down make a full stick 27/16 instead of 35/16 of the stick

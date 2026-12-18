@@ -42,6 +42,7 @@ SECTIONS
     .mp_b  : { *(.text.mp_status .text.mp_status.*) *(.text.gyro .text.gyro.*) *(.text.lean .text.lean.*) } > dead_b
     .mp_f  : { *(.text.mp_frame .text.mp_frame.*) } > printf_table
     .mp_g  : { *(.text.mp_translate_in) } > dead_h
+    .mp_h  : { *(.text.mp_step .text.mp_step.*) } > dead_g
     .mp_d  : { *(.text.mp_write .text.mp_write.*) } > dead_d
     .bss (NOLOAD) : { *(.bss*) } > state
     .stray : { *(.text*) *(.data*) } > printf_helpers

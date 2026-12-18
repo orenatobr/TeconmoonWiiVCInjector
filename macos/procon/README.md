@@ -58,10 +58,14 @@ held, the right stick tilts the remote instead of leaving it still (the Star Bal
   and comes back (two status reports), the identifier at 0xA400FA becomes `00 00 A4 20 <mode> 05`, the game waits for the
   challenge (x, then y0 or y1; the constants are in `mp_const.h`, made by `gen_mp.py`, and the test checks their algebra),
   and the reports carry the gyroscopes, with the Nunchuk in every other one in mode 5.
-- There is no gyroscope in a Pro, so the right stick stands in for how the remote turns: sideways is the yaw, up and down the
-  pitch (and gravity tilts the accelerometer with the pitch). The gyroscope reading is how fast the stick moves, not where it is:
-  a flick is a swing, and coming back to the middle is read 16 times slower so that it is not a second swing. The pointer
-  follows the right stick too, as it would on a remote that turns.
+- There is no gyroscope in a Pro, so the right stick stands in for how the remote turns. The firmware keeps a remote that
+  follows the stick through a filter (quick going out, four times slower coming back, so a flick is one swing and not two),
+  and everything comes from where that remote points, so the sensors agree as they do on a real remote: the pointer (camera
+  dots), the gyroscopes (how far it turned in each report, 15 counts a pixel, yaw going down to the right and pitch going up
+  upwards, as in Dolphin's MotionPlus) and gravity (up and down tilt the accelerometer; sideways does not, as a turn about the
+  vertical is invisible to it). The test integrates the gyroscopes and compares them with the pointer at every report. The
+  noise of a resting stick (24 camera pixels of dead zone) is not a movement. Sideways the pointer goes one and a half times
+  as far as the stick, to reach the edges of the screen.
 - It does not make Skyward Sword play like it does with a remote. The sword follows a flick of the stick, and the axes and the
   strength of the swing were only checked against Dolphin's description of the device, not on a console.
 

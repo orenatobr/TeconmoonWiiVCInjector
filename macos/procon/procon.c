@@ -411,7 +411,7 @@ static const u16 keys[16] = {0x0002, 0x0008, 0,      0x0400, 0x0800, 0x0200, 0x0
 #else
 /*
  * A is A, B is B, ZR is B and ZL is A as well; Y shakes and L is 1; with a Nunchuk R is its Z and X its C. The two stick clicks
- * have the rest: the right one is 2 and the left one holds the remote upright.
+ * have the rest: the right one is 2 and the left one lets the right stick tilt the remote.
  */
 #define SHAKE 0x0020
 static const u16 keys[16] = {0x0008, 0x0001, 0x0400, 0,      0x0800, 0,      0x0400, 0x0800,
@@ -433,6 +433,12 @@ __attribute__((noinline)) static void tilt(const struct slot *s, const u32 *raw,
 {
     int tx = lean(raw[1], s->center[1]), ty = lean(raw[3], s->center[3]), up;
 
+#if MODE != REMOTE
+    /* the remote lies still unless the left stick click is held: moving the pointer fast would tilt it by up to 1 g, which
+     * Super Mario Galaxy takes for a swing and answers with a spin */
+    if (!upright)
+        tx = ty = 0;
+#endif
     for (up = 26; up && up * up + tx * tx + ty * ty > 26 * 26; up--)
         ;
 #if MODE == REMOTE
@@ -441,9 +447,9 @@ __attribute__((noinline)) static void tilt(const struct slot *s, const u32 *raw,
     a[2] = 0x80 + up;
     (void)upright;
 #else
-    a[0] = 0x80 - tx; /* pointed at the screen, buttons up; upright, the long axis holds gravity */
-    a[1] = upright ? 0x80 + up : 0x80 - ty;
-    a[2] = upright ? 0x80 + ty : 0x80 + up;
+    a[0] = 0x80 - tx; /* pointed at the screen, buttons up: what the Star Ball of Galaxy reads (SphereAccelSensorController) */
+    a[1] = 0x80 - ty;
+    a[2] = 0x80 + up;
 #endif
 }
 

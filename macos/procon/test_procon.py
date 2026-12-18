@@ -607,7 +607,7 @@ class SidewaysRemote(unittest.TestCase):
         self.link.send(bytes([0x12, 0x00, 0x33]))
         self.assertEqual(self.link.report()[6:18], b"\xff" * 12, "a resting stick is a remote held sideways, not aimed")
         self.link.pro.sticks = [0x800, 0x800, 0x800, 0x800 + 500]
-        self.assertEqual(extended_dots(self.link.report()[6:18]), [(445, 509), (579, 509)])
+        self.assertEqual(extended_dots(self.link.report()[6:18]), [(445, 156), (579, 156)])
 
     def test_the_right_stick_click_is_a(self) -> None:
         self.link.pro.clicks = 0xC3 & ~1
@@ -621,7 +621,7 @@ class SidewaysRemote(unittest.TestCase):
             self.link.send(bytes([command, 0x06]))
         self.link.pro.sticks = [0x800, 0x800 + 1100, 0x800, 0x800]
         r = self.link.report()
-        self.assertEqual(extended_dots(r[6:18]), [(170, 384), (304, 384)])
+        self.assertEqual(extended_dots(r[6:18]), [(170, 281), (304, 281)])
         self.assertEqual(r[3:6], bytes([0x80, 0x99, 0x87]), "the stick keeps tilting")
 
     def test_every_report_mode_keeps_its_length(self) -> None:
@@ -672,10 +672,12 @@ def game_shakes(accel: list[tuple[int, int, int]], report_hz: int) -> int:
 
 
 def cursor(dots: list[tuple[int, int]]) -> tuple[float, float]:
-    """Where the SDK puts the cursor for two dots of a level remote: right and down are positive (KPAD.c, calc_dpd_variable;
-    Super Mario Galaxy draws it at (0.5 + 0.5 * pos) of the screen)."""
+    """Where the SDK puts the cursor for two dots of a level remote, right and up positive: KPAD.c, calc_dpd_variable, in aiming
+    mode with the sensor bar on top (the middle of the dots minus 0.2 of the picture height, scaled by 1.25 / 0.55). A first
+    version had y the other way round and a console showed the cursor going down when the stick went up."""
     x, y = (sum(axis) / 2 for axis in zip(*dots))
-    return -(x * 2 / 1024 - 1), -(y * 2 / 1024 - 0.75)
+    scale = 1.25 / 0.55
+    return -(x * 2 / 1024 - 1023 / 1024) * scale, (-0.2 - (y * 2 / 1024 - 767 / 1024)) * scale
 
 
 def galaxy_spins(accel: list[tuple[int, int, int]], report_hz: int, one_g: int = 26) -> list[int]:
@@ -759,28 +761,28 @@ class RemoteAndNunchuk(unittest.TestCase):
         self.assertEqual(tuple(self.state(sticks=(1100, 0, -1100, 0))[16:18]), (231, 24))
 
     def test_the_buttons(self) -> None:
-        for pro, wii in (("a", "a"), ("b", "a"), ("y", "two"), ("r", "one"), ("zr", "b"), ("plus", "plus"), ("minus", "minus"),
-                         ("home", "home"), ("up", "up"), ("down", "down"), ("left", "left"), ("right", "right")):
+        for pro, wii in (("a", "a"), ("b", "b"), ("zl", "a"), ("zr", "b"), ("y", "two"), ("l", "one"), ("plus", "plus"),
+                         ("minus", "minus"), ("home", "home"), ("up", "up"), ("down", "down"), ("left", "left"),
+                         ("right", "right")):
             with self.subTest(pro):
                 r = self.state(PRO[pro])
                 self.assertEqual((r[1] | r[2] << 8, r[21]), (WII[wii], 0x03))
-        for name, c5 in (("zl", 0x02), ("l", 0x01)):  # Z and C of the Nunchuk, pressed = 0
+        for name, c5 in (("r", 0x02), ("x", 0x01)):  # Z and C of the Nunchuk, pressed = 0
             with self.subTest(name):
                 r = self.state(PRO[name])
                 self.assertEqual((r[1] | r[2] << 8, r[21]), (0, c5))
         for click in (1, 2, 3):  # the stick clicks press no button of the remote
             self.assertEqual(self.state(clicks=click)[1:3], b"\x00\x00")
+        self.assertEqual(self.state(PRO["x"])[1:3], b"\x00\x00", "X is only the C of the Nunchuk")
 
-    def test_x_shakes_both_remote_and_nunchuk(self) -> None:
-        for name in ("x",):
-            with self.subTest(name):
-                reports = [self.state(PRO[name]) for _ in range(120)]
-                for start in (3, 18):  # the accelerometer of the remote, then of the Nunchuk
-                    self.assertGreaterEqual(game_shakes([tuple(r[start:start + 3]) for r in reports], 100), 3)
+    def test_the_right_stick_click_shakes_both_remote_and_nunchuk(self) -> None:
+        reports = [self.state(clicks=1) for _ in range(120)]
+        for start in (3, 18):  # the accelerometer of the remote, then of the Nunchuk
+            self.assertGreaterEqual(game_shakes([tuple(r[start:start + 3]) for r in reports], 100), 3)
 
-    def test_x_spins_in_super_mario_galaxy(self) -> None:
+    def test_the_right_stick_click_spins_in_super_mario_galaxy(self) -> None:
         """With the remote or the Nunchuk (1 g is 51 counts there), at once and again while the button stays down."""
-        reports = [self.state(PRO["x"]) for _ in range(500)]
+        reports = [self.state(clicks=1) for _ in range(500)]
         for start, one_g in ((3, 26), (18, 51)):
             readings = [tuple(r[start:start + 3]) for r in reports]
             for hz in (60, 100, 150, 200):
@@ -803,20 +805,22 @@ class RemoteAndNunchuk(unittest.TestCase):
         for command in (0x13, 0x1A):
             self.link.send(bytes([command, 0x06]))
         rest = basic_dots(self.state()[6:16])
-        self.assertEqual(rest, [(445, 384), (579, 384)])
+        self.assertEqual(rest, [(445, 281), (579, 281)])
+        self.assertAlmostEqual(cursor(rest)[1], 0, delta=0.01)
+        self.assertAlmostEqual(cursor(rest)[0], 0, delta=0.01)
         right = basic_dots(self.state(sticks=(0, 1100, 0, 0))[6:16])
-        self.assertEqual(right, [(170, 384), (304, 384)], "aiming right makes the camera's x smaller")
+        self.assertEqual(right, [(170, 281), (304, 281)], "aiming right makes the camera's x smaller")
         up = basic_dots(self.state(sticks=(0, 0, 0, 1100))[6:16])
-        self.assertEqual(up, [(445, 659), (579, 659)])
+        self.assertEqual(up, [(445, 6), (579, 6)])
         self.assertGreater(cursor(right)[0], 0.5)
-        self.assertLess(cursor(up)[1], -0.5, "the cursor goes up: its y grows downwards")
-        self.assertGreater(cursor(basic_dots(self.state(sticks=(0, -1100, 0, -1100))[6:16]))[1], 0.5)
+        self.assertGreater(cursor(up)[1], 0.5, "the cursor goes up: the camera's y gets smaller")
+        self.assertLess(cursor(basic_dots(self.state(sticks=(0, -1100, 0, -1100))[6:16]))[1], -0.5)
         far = basic_dots(self.state(sticks=(0, -2000, 0, -2000))[6:16])
-        self.assertEqual(far, [(720, 109), (854, 109)], "clamped inside the picture")
+        self.assertEqual(far, [(720, 556), (854, 556)], "clamped inside the picture")
         self.link.send(bytes([0x12, 0x00, 0x33]))
         self.link.pro.sticks = [0x800] * 4
         r = self.link.report()
-        self.assertEqual((r[0], len(r), extended_dots(r[6:18]), r[18:]), (0x33, 18, [(445, 384), (579, 384)], b""))
+        self.assertEqual((r[0], len(r), extended_dots(r[6:18]), r[18:]), (0x33, 18, [(445, 281), (579, 281)], b""))
         self.assertEqual(r[12:18], b"\xff" * 6)
 
     def test_an_encrypted_link(self) -> None:
@@ -849,7 +853,7 @@ class PointedRemote(unittest.TestCase):
     def test_no_extension_and_the_d_pad_as_it_is(self) -> None:
         self.assertEqual(self.link.send(bytes([0x15, 0x00]))[0][3] & 0x02, 0)
         self.assertEqual(self.link.read(0xA400FA, 6)[0], 7)
-        for pro, wii in (("up", "up"), ("left", "left"), ("a", "a"), ("b", "a"), ("y", "two"), ("r", "one"), ("zr", "b"),
+        for pro, wii in (("up", "up"), ("left", "left"), ("a", "a"), ("b", "b"), ("zl", "a"), ("y", "two"), ("l", "one"), ("zr", "b"),
                          ("plus", "plus")):
             with self.subTest(pro):
                 r = self.read(PRO[pro])
@@ -858,9 +862,9 @@ class PointedRemote(unittest.TestCase):
     def test_the_pointer_is_on_the_screen_at_rest_and_follows_the_stick(self) -> None:
         for command in (0x13, 0x1A):
             self.link.send(bytes([command, 0x06]))
-        self.assertEqual(extended_dots(self.read()[6:18]), [(445, 384), (579, 384)])
+        self.assertEqual(extended_dots(self.read()[6:18]), [(445, 281), (579, 281)])
         self.assertGreater(cursor(extended_dots(self.read(sticks=(0, 1100, 0, 0))[6:18]))[0], 0.5)
-        self.assertLess(cursor(extended_dots(self.read(sticks=(0, 0, 0, 1100))[6:18]))[1], -0.5)
+        self.assertGreater(cursor(extended_dots(self.read(sticks=(0, 0, 0, 1100))[6:18]))[1], 0.5)
 
 
 @unittest.skipUnless(Uc and FW.is_file(), "needs unicorn and the r590 fw.img")

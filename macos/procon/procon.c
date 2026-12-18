@@ -133,8 +133,10 @@ static const u8 calibration[16] = {0x80, 0x80, 0x80, 0,    0xb3, 0xb3, 0xb3, 0,
 #if MODE == MOTIONPLUS
 #include "mp_const.h"
 #define MP_INACTIVE(s) (!(s)->mp) /* the MotionPlus answers at 0xA6, not yet at 0xA4 */
+#define MP_PLAIN(s) ((s)->rd_addr >> 16 == 0xa6) /* the MotionPlus does not encrypt, whatever the Nunchuk behind it does */
 #else
 #define MP_INACTIVE(s) 0
+#define MP_PLAIN(s) 0
 #endif
 
 #if MODE == MOTIONPLUS
@@ -148,6 +150,7 @@ __attribute__((noinline)) static void mp_write(struct slot *s, u32 addr, u32 v)
 {
     if (addr == 0xa600fe && (v | 1) == 5) {
         s->mp = v;
+        s->enc = 0; /* it starts plain: the game's key was for the Nunchuk */
         s->mp_ph = 1;
         s->mp_cs = 0;
         s->mp_f = 0;
@@ -414,7 +417,7 @@ __attribute__((noinline)) static void read_reply(u8 *r, struct slot *s)
     r[3] = (len - 1) << 4;
     for (i = 0; i < 16; i++)
         r[6 + i] = i < len ? memory(s, s->rd_reg, at + i) : 0;
-    if (s->rd_reg && s->enc)
+    if (s->rd_reg && s->enc && !MP_PLAIN(s))
         fw_encrypt(s->handle, r + 6, len, at & 0xff);
 }
 

@@ -50,7 +50,7 @@ remote upright to roll by tilting.
 - The right stick leans the remote; the pull stays 1 g, so games can read an angle. Sideways, left and right is the steering
   wheel turn (-90 to +90 degrees, the remote controlled door of New Super Mario Bros. Wii opens at +45).
 - Sideways, the pointer shows only while the right stick is pushed, because Metroid: Other M changes its view when the remote
-  is aimed at the screen; the right stick click presses A there. With the Nunchuk the pointer is always on the screen, resting in the middle (the SDK's aiming mode, with the sensor bar on top, puts it at 0.2 of the picture height above the middle of the camera: y 281). Aiming up makes the camera's y smaller, as seen on a console.
+  is aimed at the screen; the right stick click presses A there. With the Nunchuk the pointer is always on the screen, resting in the middle. The game's WPAD turns the y of the camera into 767 - y, and KPAD's aiming mode with the sensor bar at the bottom (BT.BAR is 0 in the SYSCONF of the console) puts the middle of the screen 0.2 of the picture height down, so the resting dots are at y 281 and aiming up makes y smaller. With the bar set to top the cursor would rest high (it should be 486).
 - A Pro Controller has no gyroscope and no accelerometer: nothing here follows how it is held.
 
 ## Using it

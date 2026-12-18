@@ -510,9 +510,10 @@ static int reach(const u8 *axis_bytes, u32 center)
 
 /*
  * The two lights of the sensor bar as the camera (1024 x 768) would see them with the pointer where the right stick is: n is
- * 12 (position and size of each) or 10 (positions only) bytes. Aiming right makes the camera's x smaller. Seen on a console,
- * aiming up makes its y smaller, and the middle of the screen is at y 281: with the sensor bar on top, KPAD (aiming mode) puts the
- * cursor where the middle of the two dots is minus 0.2 of the picture height, (767 / 1024 - 0.2) * 512.
+ * 12 (position and size of each) or 10 (positions only) bytes. Aiming right makes the camera's x smaller. The game's WPAD turns
+ * the y it reads into 767 - y, so what KPAD sees as y grows when aiming up and the wire's y gets smaller. The middle of the
+ * screen is at wire y 281: with the sensor bar at the bottom (BT.BAR is 0 in the SYSCONF of the console) KPAD's aiming mode
+ * puts the cursor where the middle of the two dots is 0.2 of the picture height down, 767 - (767 / 1024 + 0.2) * 512 = 281.
  */
 __attribute__((noinline)) static void dots(u8 *b, u32 n, const struct slot *s, const u8 *p)
 {

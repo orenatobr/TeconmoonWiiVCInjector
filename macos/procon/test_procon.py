@@ -672,12 +672,18 @@ def game_shakes(accel: list[tuple[int, int, int]], report_hz: int) -> int:
 
 
 def cursor(dots: list[tuple[int, int]]) -> tuple[float, float]:
-    """Where the SDK puts the cursor for two dots of a level remote, right and up positive: KPAD.c, calc_dpd_variable, in aiming
-    mode with the sensor bar on top (the middle of the dots minus 0.2 of the picture height, scaled by 1.25 / 0.55). A first
-    version had y the other way round and a console showed the cursor going down when the stick went up."""
+    """Where the SDK puts the cursor for two dots of a level remote, right and up positive: WPAD turns the y of the wire into
+    767 - y, then KPAD (calc_dpd_variable, aiming mode, sensor bar at the bottom as the SYSCONF of the console says) takes the
+    middle of the dots from 0.2 of the picture height down, scaled by 1.25 / 0.55. A first version left out the turn of y and a
+    console showed the cursor going down when the stick went up, and below the middle at rest."""
     x, y = (sum(axis) / 2 for axis in zip(*dots))
     scale = 1.25 / 0.55
-    return -(x * 2 / 1024 - 1023 / 1024) * scale, (-0.2 - (y * 2 / 1024 - 767 / 1024)) * scale
+    return -(x * 2 / 1024 - 1023 / 1024) * scale, (y_kpad(y) * 2 / 1024 - 767 / 1024 - 0.2) * scale
+
+
+def y_kpad(wire_y: float) -> float:
+    """The y KPAD gets for the y of the wire (WPADHIDParser.c, __parse_dpd_data)."""
+    return 767 - wire_y
 
 
 def galaxy_spins(accel: list[tuple[int, int, int]], report_hz: int, one_g: int = 26) -> list[int]:

@@ -71,14 +71,14 @@ held, the right stick tilts the remote instead of leaving it still (the Star Bal
   count). A full stick is 600 pixels sideways and 580 up or down (25 degrees):
   past 410 and 250 pixels there is no dot, the SDK keeps the orientation the gyroscopes give, and that is how the cursor reaches
   the edges. The test integrates the gyroscopes and compares them with the dots at every report, and past the frame.
-- **Tuning panel, with the game running.** The firmware of the Bluetooth chip can neither write a file nor reach the network, so
-  there is no log to read; the numbers that cannot be known from the source can be changed live instead. Hold **L, R, ZL and ZR**
-  together (the game gets no button while you do) and press: **X** to choose how far the pointer goes sideways, **A** the gain of
-  the pitch gyroscope, **Y** the gain of the yaw gyroscope, **B** how far the pointer goes up and down; then **D-pad up** raises
-  the chosen number by a step, **down** lowers it (eight steps down, seven up). The steps are from the usual values (sideways
-  reach 35/16 of the stick in pixels, 32 and 32 counts a pixel, vertical reach 34/16): a step is 1/16 for the reaches and 3
-  counts for the gains. They live until the console is turned off: count the presses and tell me what
-  felt right, and they become the new values. Y does not shake in this patch (the game does not use it).
+- **Roll, for what is steered by tilting.** The Loftwing, the dive and the like are steered by rolling the remote, which a stick
+  cannot be. While the left stick click is held, the right stick sideways rolls the emulated remote about its pointing axis, up to
+  40 degrees (the pointer stays where it is), and up and down still pitch it as before. The roll reaches the game by the
+  gyroscope (a roll reading above its zero is the long axis x of the accelerometer reading less) and by gravity, which must agree
+  as for the pitch (a test checks it). Without the click nothing rolls: the stick turns the pointer.
+- **Y shakes**, as in the other modes: the Nunchuk and the remote, which Skyward Sword reads for the shield bash and the roll
+  (the accelerometer of the Nunchuk, in the frames passed through the MotionPlus) and for the flap of the Loftwing.
+- Only two slots of state are kept in this patch (the game plays with one Pro), which leaves room for the roll.
 - It does not make Skyward Sword play like it does with a remote. The sword follows a flick of the stick, and the axes and the
   strength of the swing were only checked against Dolphin's description of the device, not on a console.
 

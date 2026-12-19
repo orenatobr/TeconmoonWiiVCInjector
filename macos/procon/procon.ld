@@ -42,9 +42,9 @@ SECTIONS
     .mp_b  : { *(.text.mp_step .text.mp_step.*) } > dead_b
     .mp_f  : { *(.text.mp_memory .text.mp_memory.*) } > printf_table
     .mp_g  : { *(.text.mp_translate_in) } > dead_h
-    .mp_j  : { *(.text.mp_tilt) } > dead_g
-    .mp_i  : { *(.text.mp_write .text.mp_write.*) } > dead_f
-    .mp_d  : { *(.text.mp_tune .text.mp_tune.*) } > dead_d
+    .mp_h  : { *(.text.mp_mem) } > dead_g
+    .mp_j  : { *(.text.mp_tilt) } > dead_f
+    .mp_i  : { *(.text.mp_write .text.mp_write.*) } > dead_d
     .bss (NOLOAD) : { *(.bss*) } > state
     .stray : { *(.text*) *(.data*) } > printf_helpers
     /DISCARD/ : { *(.comment) *(.ARM.attributes) *(.ARM.exidx*) }

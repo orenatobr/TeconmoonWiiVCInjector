@@ -45,6 +45,7 @@ NUNCHUK_ID = bytes.fromhex("0000a4200000")
 UPRIGHT_PATCH = PATCH.with_name("fw-procon-upright.json")
 NOAIM_PATCH = PATCH.with_name("fw-procon-nunchuk-noaim.json")
 MOTIONPLUS_PATCH = PATCH.with_name("fw-procon-motionplus.json")
+OTHERM_PATCH = PATCH.with_name("fw-procon-otherm.json")
 CALIBRATION_NUNCHUK = bytes.fromhex("808080 00 b3b3b3 00 e02080 e02080 ee43".replace(" ", ""))
 
 
@@ -733,6 +734,58 @@ def basic_dots(ir: bytes) -> list[tuple[int, int]]:
 def extended_dots(ir: bytes) -> list[tuple[int, int]]:
     """The first two dots of a 12 byte infrared report."""
     return [(ir[i] | (ir[i + 2] >> 4 & 3) << 8, ir[i + 1] | (ir[i + 2] >> 6) << 8) for i in (0, 3)]
+
+
+@unittest.skipUnless(Uc and FW.is_file(), "needs unicorn and the r590 fw.img")
+class OtherM(unittest.TestCase):
+    """Metroid: Other M: the remote is held sideways, pointed at the screen (first person) and turned upright (Concentration)."""
+
+    def setUp(self) -> None:
+        self.link = Link(Firmware(patched_firmware(OTHERM_PATCH)), Pro())
+        self.link.handshake()
+        self.link.send(bytes([0x12, 0x00, 0x31]))
+        self.link.report()
+
+    def state(self, buttons: int = 0, sticks: tuple[int, int, int, int] = (0, 0, 0, 0)) -> tuple[int, tuple[int, ...]]:
+        self.link.pro.buttons = 0xFFFF & ~buttons
+        self.link.pro.sticks = [0x800 + d for d in sticks]
+        r = self.link.report()
+        return r[1] | r[2] << 8, tuple(r[3:6])
+
+    def test_the_remote_is_level_whatever_the_right_stick_does(self) -> None:
+        """Pointing is not tilting: the right stick leaned the remote in the sideways patch, and a remote leaned upright is not
+        aimed at the screen for this game."""
+        self.assertEqual(self.state()[1], (0x80, 0x80, 0x9A))
+        for sticks in ((0, 1100, 0, 0), (0, -1100, 0, 0), (0, 0, 0, 1100), (0, 0, 0, -1100)):
+            self.assertEqual(self.state(sticks=sticks)[1], (0x80, 0x80, 0x9A), sticks)
+
+    def test_y_turns_the_remote_upright_pointer_end_up_and_back(self) -> None:
+        """The game's "held vertically" wants the long axis to read -1 g with the face axis near 0 (the pointer end up)."""
+        buttons, acc = self.state(PRO["y"])
+        self.assertEqual((buttons, acc), (0, (0x80, 0x80 - 26, 0x80)))
+        self.assertEqual({self.state(PRO["y"])[1] for _ in range(20)}, {(0x80, 0x80 - 26, 0x80)}, "and it is not a shake")
+        self.assertEqual(self.state()[1], (0x80, 0x80, 0x9A), "let go, it is level again")
+
+    def test_r_still_shakes(self) -> None:
+        seen = {self.state(PRO["r"])[1] for _ in range(20)}
+        self.assertGreater(len(seen), 4)
+
+    def test_the_pointer_shows_while_aiming_and_goes_when_the_remote_is_upright(self) -> None:
+        for command in (0x13, 0x1A):
+            self.link.send(bytes([command, 0x06]))
+        self.link.send(bytes([0x12, 0x00, 0x33]))
+        self.assertEqual(self.link.report()[6:18], b"\xff" * 12, "a resting stick: held sideways, not aimed")
+        self.link.pro.sticks = [0x800, 0x800, 0x800, 0x800 + 500]
+        self.assertEqual(extended_dots(self.link.report()[6:18]), [(445, 156), (579, 156)])
+        self.link.pro.buttons = 0xFFFF & ~PRO["y"]
+        self.assertEqual(self.link.report()[6:18], b"\xff" * 12, "turned upright it cannot see the sensor bar")
+        self.link.pro.buttons = 0xFFFF
+        self.assertEqual(extended_dots(self.link.report()[6:18]), [(445, 156), (579, 156)], "and it sees it again")
+
+    def test_the_d_pad_is_turned_as_for_a_sideways_hold(self) -> None:
+        for pro, wii in (("up", "right"), ("down", "left"), ("left", "up"), ("right", "down")):
+            with self.subTest(pro):
+                self.assertEqual(self.state(PRO[pro])[0], WII[wii])
 
 
 @unittest.skipUnless(Uc and FW.is_file(), "needs unicorn and the r590 fw.img")

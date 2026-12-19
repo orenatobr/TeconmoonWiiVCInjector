@@ -26,6 +26,8 @@ public enum ProControllerMode
     RemoteAndNunchukWithoutAiming,
     /// <summary>A Wii Remote with a Nunchuk and an emulated MotionPlus whose gyroscopes follow the right stick (Skyward Sword).</summary>
     RemoteAndNunchukWithMotionPlus,
+    /// <summary>A Wii Remote alone, held sideways, aimed with the right stick and turned upright with Y (Metroid: Other M).</summary>
+    SidewaysRemoteForOtherM,
 }
 
 /// <summary>
@@ -58,6 +60,7 @@ public static class ProControllerPatch
         ProControllerMode.UprightRemote => "fw-procon-upright.json",
         ProControllerMode.RemoteAndNunchukWithoutAiming => "fw-procon-nunchuk-noaim.json",
         ProControllerMode.RemoteAndNunchukWithMotionPlus => "fw-procon-motionplus.json",
+        ProControllerMode.SidewaysRemoteForOtherM => "fw-procon-otherm.json",
         _ => throw new ArgumentOutOfRangeException(nameof(mode), mode, "this mode has no patch"),
     });
 
@@ -75,6 +78,7 @@ public static class ProControllerPatch
             "u" => ProControllerMode.UprightRemote,
             "f" => ProControllerMode.RemoteAndNunchukWithoutAiming,
             "p" => ProControllerMode.RemoteAndNunchukWithMotionPlus,
+            "o" => ProControllerMode.SidewaysRemoteForOtherM,
             "m" => ProControllerMode.Off,
             _ => ProControllerMode.Classic,
         };

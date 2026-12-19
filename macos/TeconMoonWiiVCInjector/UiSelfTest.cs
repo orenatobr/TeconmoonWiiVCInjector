@@ -880,9 +880,10 @@ E0000000 80008000 //end
                          ("R8PP01", ProControllerMode.SidewaysRemote), ("RWLP01", ProControllerMode.SidewaysRemote), ("RPBP01", ProControllerMode.UprightRemote),
                          ("SF8E01", ProControllerMode.RemoteAndNunchukWithoutAiming), ("SF8P01", ProControllerMode.RemoteAndNunchukWithoutAiming),
                          ("SOUE01", ProControllerMode.RemoteAndNunchukWithMotionPlus), ("SOUP01", ProControllerMode.RemoteAndNunchukWithMotionPlus),
+                         ("R3OE01", ProControllerMode.SidewaysRemoteForOtherM), ("R3OP01", ProControllerMode.SidewaysRemoteForOtherM),
                          ("SC8E01", ProControllerMode.Off), ("ZZZZ99", ProControllerMode.Classic), ("", ProControllerMode.Classic) })
                 T($"pro controller: {(id == "" ? "no id" : id)} gets {mode}", ProControllerPatch.ModeFor(id) == mode, ProControllerPatch.ModeFor(id).ToString());
-            foreach (var mode in new[] { ProControllerMode.Classic, ProControllerMode.SidewaysRemote, ProControllerMode.RemoteAndNunchuk, ProControllerMode.UprightRemote, ProControllerMode.RemoteAndNunchukWithoutAiming, ProControllerMode.RemoteAndNunchukWithMotionPlus })
+            foreach (var mode in new[] { ProControllerMode.Classic, ProControllerMode.SidewaysRemote, ProControllerMode.RemoteAndNunchuk, ProControllerMode.UprightRemote, ProControllerMode.RemoteAndNunchukWithoutAiming, ProControllerMode.RemoteAndNunchukWithMotionPlus, ProControllerMode.SidewaysRemoteForOtherM })
                 T($"pro controller: the {mode} patch ships", File.Exists(ProControllerPatch.ShippedPath(mode)));
             var spans = shipped.Edits.Select(e => (e.Offset, End: e.Offset + e.New.Length / 2)).OrderBy(x => x.Offset).ToList();
             T("pro controller: the shipped patch is for the r590 fw.img, edits inside it and apart",

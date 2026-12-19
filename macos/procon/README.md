@@ -48,6 +48,25 @@ held, the right stick tilts the remote instead of leaving it still (the Star Bal
 | +, -, HOME | +, -, HOME | +, -, HOME |
 | stick clicks | right is A | right: 2, left: held to tilt the remote with the right stick |
 
+### Metroid: Other M (sideways, aimed, upright)
+
+Other M is played with the remote held sideways like an NES pad; pointing it at the screen is the first-person view, and
+turning it upright, pointer end up, with A held, is the Concentration that refills missiles and health (the notes of
+the [recompilation of the game](https://github.com/gminustwo/otherm-recomp), whose author found what its code asks of the remote
+by tests: the first person needs the camera to see the sensor bar, giving control back needs the remote held level, and
+"held vertically" is the long axis of the accelerometer reading about -1 g with the face axis near 0). The `o` patch is the
+sideways one with three differences, so that the change of hold is a button and not a side effect of the stick:
+
+- The right stick only aims: the pointer shows while it is pushed (first person) and the remote is always level (the sideways
+  patch leaned it with the same stick, up to 90 degrees, which would turn it upright when aiming to a side).
+- **Y turns the remote upright**, pointer end up, while it is held, and the camera cannot see the sensor bar then (no pointer).
+  Y and A (ZR) together are the Concentration. Y does not shake here; R still does.
+- The D-pad stays turned a quarter, as for any sideways hold, and the buttons are those of the sideways layout (1 is B, 2 is A,
+  A is ZR, the trigger B is ZL, X and L).
+
+Not done: the dodge of the first person, which is a flick of the remote to the left or right (the thresholds are not known).
+Not tried on a console.
+
 ### Emulated MotionPlus (Skyward Sword)
 
 `fw-procon-motionplus.json` is the Nunchuk patch plus a Wii MotionPlus, made by the firmware as a Wii Remote Plus does it:

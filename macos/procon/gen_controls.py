@@ -8,6 +8,7 @@ has to stand for, the first that applies, so that games rumble wherever they can
     n  Wii Remote and Nunchuk: the game takes a Nunchuk, required or not
     r  Wii Remote alone, held sideways: every other game that takes a Wii Remote
     c  Classic Controller: only a game that takes no Wii Remote
+    o  (only from the overrides) Wii Remote held sideways and turned upright: Metroid: Other M
 
 wii-controls-overrides.txt has the last word, for what the database gets wrong or cannot say (a game played with the remote
 pointed at the screen is "u", and a Nunchuk game whose pointer must rest in the middle of the camera, because it does not

@@ -109,7 +109,7 @@ class PatchWup(unittest.TestCase):
     def modes(self, table: str) -> None:
         """Stands in the three patches (each writes its own byte at 100) and a controller table."""
         files = {}
-        for letter, byte in (("c", "c1"), ("r", "d2"), ("n", "e3"), ("u", "f4"), ("f", "a5"), ("p", "b6")):
+        for letter, byte in (("c", "c1"), ("r", "d2"), ("n", "e3"), ("u", "f4"), ("f", "a5"), ("p", "b6"), ("o", "c7")):
             files[letter] = self.root / f"{letter}.json"
             files[letter].write_text(json.dumps({"size": len(FW), "edits": [
                 {"offset": 100, "old_sha1": hashlib.sha1(FW[100:101]).hexdigest(), "new": byte}]}))

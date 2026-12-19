@@ -447,10 +447,10 @@ R3ME n
 R3MP n
 R3NE n
 R3NP n
-R3OE r
-R3OJ r
-R3OK n
-R3OP r
+R3OE o
+R3OJ o
+R3OK o
+R3OP o
 R3PE n
 R3PJ n
 R3PP n

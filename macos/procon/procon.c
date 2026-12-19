@@ -35,6 +35,9 @@ extern void fw_sync_after_write(const void *ptr, u32 len);
 #ifndef MODE
 #define MODE CLASSIC
 #endif
+#ifndef OTHERM
+#define OTHERM 0 /* with REMOTE: Metroid: Other M, in which the remote is held sideways, pointed at the screen and turned upright */
+#endif
 #ifndef REST_Y
 #define REST_Y 281 /* where the middle of the screen is for a game that uses KPAD's aiming mode: see dots() */
 #endif
@@ -495,7 +498,7 @@ __attribute__((noinline)) static void classic_data(struct slot *s, const u8 *p, 
  * Sideways, the D-pad is turned a quarter; A is 2, B is 1, ZR is A, ZL, X and L are B; Y and R shake. The right and left
  * thumbs of a sideways remote rest on 2 and 1, and A and B are the triggers of the shoulders.
  */
-#define SHAKE 0x0220
+#define SHAKE (OTHERM ? 0x0200 : 0x0220) /* Other M has no use for a shake: Y turns the remote upright there */
 static const u16 keys[16] = {0x0002, 0x0008, 0x0800, 0x0400, 0x0100, 0,      0x0200, 0x0400,
                              0,      0,      0x0010, 0x8000, 0x1000, 0x0400, 0x0001, 0x0004};
 #else
@@ -547,10 +550,19 @@ __attribute__((noinline)) static void tilt(const struct slot *s, const u32 *raw,
     for (up = 26; up && up * up + tx * tx + ty * ty > 26 * 26; up--)
         ;
 #if MODE == REMOTE
+#if OTHERM
+    /* held level, whatever the right stick does (it aims), or upright with the pointer end up: the long axis reads -1 g, which
+     * Other M wants of the remote "held vertically" (pointer end up, buttons to the player) for its Concentration */
+    (void)tx, (void)ty;
+    a[0] = 0x80;
+    a[1] = 0x80 - (upright ? 26 : 0);
+    a[2] = 0x80 + (upright ? 0 : 26);
+#else
     a[0] = 0x80 - ty; /* held sideways, the long axis (y) goes left to right */
     a[1] = 0x80 + tx;
     a[2] = 0x80 + up;
     (void)upright;
+#endif
 #else
     a[0] = 0x80 - tx; /* pointed at the screen, buttons up: what the Star Ball of Galaxy reads (SphereAccelSensorController) */
     a[1] = 0x80 - ty; /* the long axis reads positive towards the player: KPAD's z is the accelerometer's y */
@@ -673,7 +685,11 @@ __attribute__((noinline)) static void remote_data(struct slot *s, const u8 *p, u
     if (s->mp)
         mp_step(s, raw, !(p[10] & 2));
 #endif
+#if OTHERM
+    tilt(s, raw, k >> 5 & 1, h + 2); /* Y turns the remote upright, pointer end up */
+#else
     tilt(s, raw, !(p[10] & 2), h + 2); /* the left stick click holds the remote upright, to roll by tilting */
+#endif
 #if MODE == REMOTE
     if ((int)raw[2] - s->center[2] > PUSH) /* the left stick doubles as the D-pad */
         k |= 1 << 0;
@@ -745,8 +761,9 @@ __attribute__((noinline)) static void dots(u8 *b, u32 n, const struct slot *s, c
             return;
 #endif
     }
-    /* sideways, a resting stick is a remote not aimed at the screen: Metroid: Other M changes its view when it is */
-    if (MODE == REMOTE && x + 40 < 80u && y + 40 < 80u)
+    /* sideways, a resting stick is a remote not aimed at the screen: Metroid: Other M changes its view when it is; and a remote
+     * turned upright, pointer end up, cannot see the sensor bar either */
+    if (MODE == REMOTE && ((x + 40 < 80u && y + 40 < 80u) || (OTHERM && !(p[9] & 0x20))))
         return;
     x = 512 - 67 - x;
     y = REST_Y - y;

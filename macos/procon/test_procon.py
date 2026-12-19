@@ -1061,6 +1061,20 @@ class MotionPlus(unittest.TestCase):
         self.assertLess(max(abs(yaw - 0x2000) for yaw, *_ in back) * 3, max(abs(yaw - 0x2000) for yaw, *_ in out),
                         "coming back is slower than going out")
 
+    def test_the_pitch_gyroscope_and_gravity_agree_on_the_direction(self) -> None:
+        """KMPLS turns a pitch reading above its zero into the same turn as an accelerometer long axis (KPAD's z) that reads more
+        (its revision to gravity makes the pitch follow the accelerometer, so the two must not fight, as they did: a pointer that
+        did not go up, shook, then went up slowly and came back slowly). The pointer goes up when the long axis reads less."""
+        for stick, up in (((0, 0, 0, 300), True), ((0, 0, 0, -300), False)):
+            self.start()
+            moved = self.sweep(stick, 60)
+            pitch = sum(p - 0x2000 for _, p, _, _ in moved)
+            long_axis = self.state(stick)[4] - 0x80
+            self.assertEqual(moved[-1][3] < 281, up, "the dots say which way the pointer goes")
+            self.assertEqual(pitch > 0, long_axis > 0, "gyroscope and gravity turn it the same way")
+            self.assertEqual(long_axis < 0, up, "up reads less on the long axis")
+            self.sweep((0, 0, 0, 0), 200)
+
     def test_up_is_a_pitch_up_that_gravity_sees_by_the_same_angle(self) -> None:
         self.start()
         self.sweep((0, 0, 0, 300), 80)

@@ -66,7 +66,7 @@ held, the right stick tilts the remote instead of leaving it still (the Star Bal
   out, four times slower coming back sideways, so a flick is one swing and not two; up and down go back as fast as they went, since no camera locks the pitch; a dead zone of 24 pixels for the noise of a resting
   stick) and sends one angle to every sensor: the dots (only while inside the frame the SDK accepts, up to 410 pixels sideways
   and 250 up or down), the gyroscopes (how far it turned in each report, 32 counts a pixel, which is right for about 200 reports a second; to the right the yaw reading goes
-  down and up the pitch reading goes up, as in Dolphin's MotionPlus) and gravity (the long axis of the accelerometer reads less
+  down, and up the pitch reading goes down too: KMPLS reads a pitch above its zero as the same turn as a long axis of the accelerometer that reads more, and up reads less, so that they do not fight; a pitch with the other sign was the slow, shaky vertical axis of v1.8.3 and before) and gravity (the long axis of the accelerometer reads less
   when the remote points up: KPAD's z is the accelerometer's y, positive towards the player; 26 sin(angle) counts, to the nearest
   count). A full stick is 600 pixels sideways and 580 up or down (25 degrees):
   past 410 and 250 pixels there is no dot, the SDK keeps the orientation the gyroscopes give, and that is how the cursor reaches

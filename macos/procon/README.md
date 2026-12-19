@@ -76,6 +76,14 @@ held, the right stick tilts the remote instead of leaving it still (the Star Bal
   40 degrees (the pointer stays where it is), and up and down still pitch it as before. The roll reaches the game by the
   gyroscope (a roll reading above its zero is the long axis x of the accelerometer reading less) and by gravity, which must agree
   as for the pitch (a test checks it). Without the click nothing rolls: the stick turns the pointer.
+- **The leap is a flick.** Skyward Sword finds a quick move to the side from the gyroscope of the remote: a turn of more than two
+  turns a second (720 degrees a second) is a flag of its four flick detectors (`d_pad.cpp`: yaw for left and right, pitch for up
+  and down, and the pitch is looked at first). The pointer's filter never gets that fast, so a stick thrown to the side did not
+  count. Now a move of the stick sideways of 48 camera pixels or more in one report, away from the middle, takes the pointer
+  the whole way at once (up to 255 pixels a report, the 14 bits of the gyroscope), which is a flick of the remote; it counts
+  again only after 40 reports, and the stick springing back is not one. Pointing, however far, stays under the threshold. Up and
+  down are not flicks (they would fire when aiming at the top of the screen); what the game does with a flick is not known
+  from its source, only that it reads it.
 - **Y shakes**, as in the other modes: the Nunchuk and the remote, which Skyward Sword reads for the shield bash and the roll
   (the accelerometer of the Nunchuk, in the frames passed through the MotionPlus) and for the flap of the Loftwing.
 - Only two slots of state are kept in this patch (the game plays with one Pro), which leaves room for the roll.

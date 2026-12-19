@@ -1123,6 +1123,30 @@ class MotionPlus(unittest.TestCase):
         self.start()
         self.assertEqual({self.ext(self.state((0, 1100, 0, 0)))[1] for _ in range(20)}, {0, 0}, "no roll without the click: the pointer turns")
 
+    TWO_TURNS = round(2 * 360 * 3.63)  # gyroscope counts of 2 turns a second, which the game takes for a flick (d_pad.cpp)
+
+    def turned(self, sticks: tuple[int, int, int, int]) -> int:
+        """Gyroscope counts of a turn to the right (the yaw reading falls) in the report for these sticks."""
+        f = self.ext(self.state(sticks))
+        return 0x2000 - (f[0] | (f[3] >> 2) << 8)
+
+    def test_a_flick_of_the_stick_sideways_is_a_flick_of_the_remote_and_nothing_else_is(self) -> None:
+        """The leap of Skyward Sword is a quick move to the side: the game finds it from a turn of more than 2 turns a second."""
+        for sign in (1, -1):
+            self.start()
+            self.assertGreaterEqual(sign * self.turned((0, sign * 370, 0, 0)), self.TWO_TURNS, "a stick thrown in a report")
+            [self.turned((0, sign * 1100, 0, 0)) for _ in range(10)]
+            after = [sign * self.turned((0, 0, 0, 0)) for _ in range(3)] + [sign * self.turned((0, 0, 0, 0)) for _ in range(60)]
+            self.assertGreater(min(after), -self.TWO_TURNS, "the stick springing back is not a flick the other way")
+            self.start()
+            slow = [abs(self.turned((0, sign * 28 * n, 0, 0))) for n in range(1, 40)]
+            self.assertLess(max(slow), self.TWO_TURNS, "pointing is not a flick, however far it goes")
+            self.assertEqual(self.turned((0, 0, 0, 0)) * sign < self.TWO_TURNS, True)
+        self.start()
+        self.link.pro.clicks = 0xC3 & ~2
+        self.assertLess(abs(self.turned((0, 370, 0, 0))), self.TWO_TURNS, "rolling the remote is not a flick of the pointer")
+        self.link.pro.clicks = 0xC3
+
     def test_y_shakes_the_nunchuk_and_the_remote(self) -> None:
         """The game finds a shake of the Nunchuk (bash, roll) from its accelerometer, which the passed through frames carry."""
         self.activate(5)

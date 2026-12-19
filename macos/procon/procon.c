@@ -630,12 +630,12 @@ __attribute__((noinline)) static u32 mp_tune(u32 k)
 
 /*
  * The 6 bytes of the extension when a MotionPlus is on: the gyroscopes (fast range), which read how the remote turned in this
- * report (to the right the yaw reading goes down, up the pitch reading goes up: the MotionPlus of Dolphin and of the games), and,
+ * report (to the right the yaw reading goes down, up the pitch reading goes down too: KMPLS reads a pitch above its zero as the turn that the long axis of the accelerometer reads more for, and up reads less, so the gyroscope and gravity do not fight), and,
  * with the Nunchuk passed through (mode 5), the Nunchuk's own bytes in every other report with a few bits moved.
  */
 __attribute__((noinline)) static void mp_frame(struct slot *s, u8 *c)
 {
-    u32 yaw = 0x2000 - s->mp_d[0] * (GYRO + 3 * g.tn[2]), pitch = 0x2000 + s->mp_d[1] * (GYRO + 3 * g.tn[1]), n = c[5];
+    u32 yaw = 0x2000 - s->mp_d[0] * (GYRO + 3 * g.tn[2]), pitch = 0x2000 - s->mp_d[1] * (GYRO + 3 * g.tn[1]), n = c[5];
 
     if (s->mp == 5 && (s->mp_f ^= 1)) {
         c[5] = (n & 0x20) | (n >> 1 & 0x40) | (c[4] & 1) << 7 | (n << 1 & 0x10) | (n << 2 & 0x0c);

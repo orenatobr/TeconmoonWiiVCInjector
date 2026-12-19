@@ -310,6 +310,28 @@ class ProController(unittest.TestCase):
                 self.assertEqual(link.handshake(), [(8, 0), (0, 56), (0, 56), (0, 42)])
                 self.assertEqual(link.read(0x002A, 56, registers=False)[2], bytes(range(0x2A, 0x62)))
 
+    def test_an_original_wii_remote_is_left_alone_by_every_patch_and_the_pro_works_next_to_it(self) -> None:
+        """Both ways of the game's reports to a real remote are untouched, its MotionPlus and extensions included, and a Pro
+        next to it still gets its own."""
+        outgoing = [bytes([0x12, 0x04, 0x37]), bytes([0x12, 0x00, 0x31]), bytes([0x11, 0x10]), bytes([0x13, 0x04]),
+                    bytes([0x1A, 0x04]), bytes([0x15, 0x00]), bytes([0x10, 0x01]),
+                    bytes([0x16, 0x04, 0xA6, 0x00, 0xFE, 0x01, 0x04]) + bytes(15), bytes([0x16, 0x04, 0xA6, 0x00, 0xF0, 0x01, 0x55]) + bytes(15),
+                    bytes([0x17, 0x04, 0xA6, 0x00, 0xFA, 0x00, 0x06]), bytes([0x16, 0x04, 0xA4, 0x00, 0xF0, 0x01, 0x55]) + bytes(15)]
+        incoming = [bytes([0x37]) + bytes(range(21)), bytes([0x31, 0x00, 0x00, 0x80, 0x80, 0x9A]), bytes([0x35]) + bytes(range(21)),
+                    bytes([0x20, 0, 0, 0x02, 0, 0, 0xC0]), bytes([0x21, 0, 0, 0x50, 0x00, 0xFA]) + bytes(16)]
+        for patch in (PATCH, REMOTE_PATCH, NUNCHUK_PATCH, UPRIGHT_PATCH, NOAIM_PATCH, MOTIONPLUS_PATCH, OTHERM_PATCH):
+            for extension in (None, NUNCHUK_ID, CLASSIC_ID):
+                with self.subTest(patch=patch.name, extension=extension):
+                    fw = Firmware(patched_firmware(patch))
+                    real, pro = Link(fw, Remote(extension), handle=0x0B), Link(fw, Pro(), handle=0x0C)
+                    real.handshake()
+                    pro.connect()
+                    for report in outgoing:
+                        self.assertEqual(fw.to_controller(0x0B, report), report, report.hex())
+                    for report in incoming:
+                        self.assertEqual(fw.to_game(0x0B, report), report, report.hex())
+                    self.assertEqual(fw.to_controller(0x0C, bytes([0x12, 0x04, 0x37]))[2], 0x3D, "the Pro is asked for all its bytes")
+
     def test_calibration_is_that_of_a_classic_controller(self) -> None:
         link = self.link()
         link.connect()

@@ -29,7 +29,7 @@ MEMORY
 
 SECTIONS
 {
-    .mp_c  : { *(.rodata.mp_y1) *(.rodata.mp_x) *(.rodata.mp_y0) } > dead_c
+    .mp_c  : { *(.rodata.mp_y1) *(.rodata.mp_x) *(.rodata.mp_y0) *(.rodata.mp_reach) } > dead_c
     .mp_e  : { *(.rodata.mp_calibration) *(.rodata.calibration) } > dead_e
     .cal   : { *(.rodata*) *(.text.lean .text.lean.*) } > printf_helpers
     .main  : { *(.text.translate_out .text.translate_out.*) *(.text.classic_data .text.classic_data.*) *(.text.remote_data .text.remote_data.*) *(.text.data_report .text.data_report.*) } > printf_engine
@@ -42,7 +42,7 @@ SECTIONS
     .mp_b  : { *(.text.mp_step .text.mp_step.*) } > dead_b
     .mp_f  : { *(.text.mp_memory .text.mp_memory.*) } > printf_table
     .mp_g  : { *(.text.mp_translate_in) } > dead_h
-    .mp_h  : { *(.text.mp_mem) } > dead_g
+    .mp_h  : { *(.text.mp_mem) *(.text.mp_flick) } > dead_g
     .mp_j  : { *(.text.mp_tilt) } > dead_f
     .mp_i  : { *(.text.mp_write .text.mp_write.*) } > dead_d
     .bss (NOLOAD) : { *(.bss*) } > state

@@ -63,7 +63,8 @@ struct slot {
     u8 mp, mp_ph, mp_cs, mp_x, mp_ct, mp_f;
     /* where the remote the right stick stands for points (camera pixels: yaw, pitch, and roll), and how far it moved; and where the
      * stick wants the pitch and the roll: gravity follows them at once, the gyroscopes through the filter (see mp_step) */
-    short mp_pos[3], mp_d[3], mp_ty, mp_tr;
+    short mp_pos[3], mp_d[3], mp_ty, mp_tr, mp_pt; /* mp_pt: where the stick wanted the yaw in the last report */
+    u8 mp_cd; /* the reports left before a flick of the stick counts again */
 #endif
 };
 
@@ -158,7 +159,7 @@ __attribute__((noinline)) static void mp_write(struct slot *s, u32 addr, u32 v)
         s->mp = v;
         s->enc = 0; /* it starts plain: the game's key was for the Nunchuk */
         s->mp_ph = 1;
-        zero(s->mp_pos, 2 * sizeof(s->mp_pos) + sizeof(s->mp_ty) + sizeof(s->mp_tr));
+        zero(s->mp_pos, 2 * sizeof(s->mp_pos) + 3 * sizeof(s->mp_ty) + sizeof(s->mp_cd)); /* up to mp_cd, which follows */
     } else if (s->mp && (addr == 0xa400f0 || (addr == 0xa400fe && !v))) {
         s->mp = 0;
         s->mp_ph = 1;
@@ -573,29 +574,54 @@ __attribute__((noinline)) static void tilt(const struct slot *s, const u32 *raw,
 #define GYRO 32 /* gyroscope counts for a pixel the remote turns between two reports */
 
 /*
+ * Whether the stick, which wants the yaw at t, was just flicked sideways: Skyward Sword takes a turn of more than two turns a
+ * second (a flag of its flick detectors, d_pad.cpp) for the quick move to the side of a leap, and the pointer's filter never
+ * gets that fast. A flick is a move of 48 camera pixels or more in a report, away from the middle (the stick springing back is not
+ * one), and it counts again only after 40 reports.
+ */
+__attribute__((noinline, section(".text.mp_flick"))) static u32 mp_flick(struct slot *s, int t)
+{
+    int v = t - s->mp_pt;
+
+    s->mp_pt = t;
+    if (s->mp_cd)
+        s->mp_cd--;
+    else if (v * t > 0 && (v > 47 || v < -47))
+        return s->mp_cd = 40;
+    return 0;
+}
+
+/*
  * The remote that the right stick stands for. It follows the stick through a filter, quickly going out and slowly coming back
  * (a swing out and a slow return, not two swings), and the pointer, the accelerometer and the gyroscopes all come from where it
  * points, so that they agree as the sensors of a real remote do. The noise of a resting stick is not a movement.
  */
+/* How far each of the yaw, the pitch and the roll goes (camera pixels, 25 degrees for the first two and 40 for the roll), and how
+ * much of a stick, in sixteenths. */
+__attribute__((section(".rodata.mp_reach"))) static const short mp_reach[3][2] = {{600, 35}, {580, 34}, {900, 55}};
+
 __attribute__((noinline)) static void mp_step(struct slot *s, const u32 *raw, u32 roll)
 {
     u32 i;
 
     for (i = 0; i < 3; i++) {
         u32 a = i == 1 ? 3 : 1; /* the stick: x for the yaw and the roll, y for the pitch */
-        int t = ((int)raw[a] - (int)s->center[a]) >> 2, was = s->mp_pos[i], d, st, cap = i == 2 ? 900 : i ? 580 : 600;
+        int t = ((int)raw[a] - (int)s->center[a]) >> 2, was = s->mp_pos[i], d, st, cap = mp_reach[i][0];
 
         if (t > -24 && t < 24)
             t = 0;
         else /* a full stick points 25 degrees away, as far as the screen goes for the game (600 pixels) */
-            t = t * (i == 2 ? 55 : i ? 34 : 35) >> 4;
+            t = t * mp_reach[i][1] >> 4;
         if (i != 1 && roll == (i == 0)) /* the left click held: the stick rolls the remote (to steer a bird) and leaves the pointer */
             t = 0;
         t = t < -cap ? -cap : t > cap ? cap : t;
         if (i)
             (&s->mp_ty)[i - 1] = t; /* mp_ty, mp_tr */
         d = t - was;
-        st = d >> (i == 0 && t * t < was * was ? 4 : 2); /* with no camera to lock it, the pitch must come back as fast as it went */
+        if (i == 0 && mp_flick(s, t)) /* the whole way at once, as far as the 14 bits of the gyroscope go */
+            st = d > 255 ? 255 : d < -255 ? -255 : d;
+        else
+            st = d >> (i == 0 && t * t < was * was ? 4 : 2); /* with no camera to lock it, the pitch comes back as fast as it went */
         if (!st && d > 0)
             st = 1; /* a negative d never shifts to zero */
         s->mp_d[i] = st;

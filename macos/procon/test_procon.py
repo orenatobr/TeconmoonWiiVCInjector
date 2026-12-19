@@ -1100,36 +1100,40 @@ class MotionPlus(unittest.TestCase):
             report = self.state((0, 1100, 0, 0))
         self.assertEqual(report[3:6], bytes([0x80, 0x80, 0x9A]), "turning sideways does not tilt it")
 
-    CHORD = PRO["l"] | PRO["r"] | PRO["zl"] | PRO["zr"]
-
-    def press(self, buttons: int) -> bytes:
-        """One report with the chord of the tuning panel and these buttons held, then one with only the chord."""
-        self.state(buttons=self.CHORD | buttons)
-        return self.state(buttons=self.CHORD)
-
-    def test_the_tuning_panel_takes_the_buttons_and_changes_the_pointer(self) -> None:
+    def test_with_the_left_click_held_the_stick_rolls_the_remote_and_the_pointer_stays(self) -> None:
+        """For the Loftwing and the dive of Skyward Sword, which are steered by tilting: roll about the pointing axis, with the
+        accelerometer and the gyroscope agreeing (KMPLS reads a roll reading above its zero as the long axis x reading less)."""
+        for stick, right in (((0, 1100, 0, 0), True), ((0, -1100, 0, 0), False)):
+            self.start()
+            self.link.pro.clicks = 0xC3 & ~2
+            rolled = []
+            for _ in range(60):
+                r = self.state(stick)
+                f = self.ext(r)
+                rolled.append((f[1] | (f[4] >> 2) << 8, f[0] | (f[3] >> 2) << 8, basic_dots(r[6:16])[0][0], r[3]))
+            self.assertEqual(rolled[-1][2], 445, "the camera sees the pointer where it was: it stays")
+            self.assertEqual({yaw for _, yaw, _, _ in rolled}, {0x2000}, "and the yaw does not turn")
+            self.assertEqual(sum(roll - 0x2000 for roll, *_ in rolled) > 0, right, "to the right the roll reading goes up")
+            self.assertEqual(rolled[-1][3] < 0x80, right, "and the long axis x reads less (it rolls to the right)")
+            self.assertAlmostEqual(abs(rolled[-1][3] - 0x80), 18, delta=1)  # 40 degrees: 26 counts of 1 g are at most 17
+            self.link.pro.clicks = 0xC3
+            for _ in range(100):
+                r = self.state()
+            self.assertEqual((self.ext(r)[1], r[3]), (0, 0x80), "let go, it is level again")
         self.start()
-        r = self.state(buttons=self.CHORD | PRO["a"] | PRO["up"])
-        self.assertEqual(r[1:3], b"\x00\x00", "the game gets no button while the panel is up")
-        # Y chooses the yaw gain; two steps up make it 38 counts a pixel instead of 32
-        self.press(PRO["y"])
-        for _ in range(2):
-            self.press(PRO["up"])
-        to_right = self.sweep((0, 600, 0, 0), 60)
-        turned = sum((0x2000 - yaw) / 38 for yaw, *_ in to_right)
-        self.assertEqual(to_right[-1][2], 445 - 328)
-        self.assertAlmostEqual(turned, 328, delta=2)
-        # X chooses the reach sideways; eight steps down make a full stick 27/16 instead of 35/16 of the stick
-        self.sweep((0, 0, 0, 0), 200)
-        self.press(PRO["x"])
-        for _ in range(8):
-            self.press(PRO["down"])
-        self.assertEqual(self.sweep((0, 600, 0, 0), 120)[-1][2], 445 - 253)
-        self.sweep((0, 0, 0, 0), 200)
-        for _ in range(8):
-            self.press(PRO["up"])
-        self.assertEqual(self.sweep((0, 600, 0, 0), 120)[-1][2], 445 - 328, "and eight steps up put it back")
-        self.assertEqual(self.state(buttons=PRO["a"])[1:3], bytes([0, 0x08]), "the buttons are the game's again")
+        self.assertEqual({self.ext(self.state((0, 1100, 0, 0)))[1] for _ in range(20)}, {0, 0}, "no roll without the click: the pointer turns")
+
+    def test_y_shakes_the_nunchuk_and_the_remote(self) -> None:
+        """The game finds a shake of the Nunchuk (bash, roll) from its accelerometer, which the passed through frames carry."""
+        self.activate(5)
+        for command in (0x13, 0x1A):
+            self.link.send(bytes([command, 0x06]))
+        seen = set()
+        for _ in range(40):
+            r = self.state(buttons=PRO["y"])
+            seen.add(r[3])
+        self.assertGreater(max(seen), 0x80 + 40, "the remote shakes")
+        self.assertEqual(self.state()[3], 0x80, "and stops")
 
     def test_the_noise_of_a_resting_stick_is_not_a_swing(self) -> None:
         self.start()

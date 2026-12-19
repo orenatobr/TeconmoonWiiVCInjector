@@ -41,7 +41,7 @@ extern void fw_sync_after_write(const void *ptr, u32 len);
 #define NOEXT (MODE == REMOTE || MODE == UPRIGHT) /* nothing plugged into the remote */
 
 #if MODE == MOTIONPLUS
-#define SLOTS 4 /* the state of each is larger: four slots fill the same 256 bytes */
+#define SLOTS 2 /* the state of each is larger: Skyward Sword is played with one Pro, and a slot is spare */
 #else
 #define SLOTS 6 /* four controllers, a balance board and one to spare */
 #endif
@@ -61,8 +61,9 @@ struct slot {
     /* the MotionPlus: 0 or the mode the game turned it on in (4, or 5 with the Nunchuk), the steps of that turning on, the state
      * of the challenge and its timer, which of y0 and y1 the game asked for, which report is next, the stick of the last report */
     u8 mp, mp_ph, mp_cs, mp_x, mp_ct, mp_f;
-    short mp_pos[2], mp_d[2]; /* where the remote the right stick stands for points (camera pixels) and how far it moved */
-    short mp_ty; /* where the stick wants the pitch: gravity follows it at once, the gyroscopes through the filter (see mp_step) */
+    /* where the remote the right stick stands for points (camera pixels: yaw, pitch, and roll), and how far it moved; and where the
+     * stick wants the pitch and the roll: gravity follows them at once, the gyroscopes through the filter (see mp_step) */
+    short mp_pos[3], mp_d[3], mp_ty, mp_tr;
 #endif
 };
 
@@ -71,9 +72,6 @@ static struct {
     u32 next;
     struct slot slots[SLOTS];
 #if MODE == MOTIONPLUS
-    signed char tn[4]; /* the tuning of the pointer, as steps from the usual value (mp_tune) */
-    unsigned char tsel;
-    unsigned short tprev;
 #endif
 } g __attribute__((section(".bss.g")));
 
@@ -160,7 +158,7 @@ __attribute__((noinline)) static void mp_write(struct slot *s, u32 addr, u32 v)
         s->mp = v;
         s->enc = 0; /* it starts plain: the game's key was for the Nunchuk */
         s->mp_ph = 1;
-        s->mp_pos[0] = s->mp_pos[1] = s->mp_d[0] = s->mp_d[1] = s->mp_ty = 0;
+        zero(s->mp_pos, 2 * sizeof(s->mp_pos) + sizeof(s->mp_ty) + sizeof(s->mp_tr));
     } else if (s->mp && (addr == 0xa400f0 || (addr == 0xa400fe && !v))) {
         s->mp = 0;
         s->mp_ph = 1;
@@ -198,6 +196,9 @@ __attribute__((noinline)) static u32 mp_memory(const struct slot *s, u32 a)
 #endif
 
 /* One byte of the memory the game believes the controller has: EEPROM (reg == 0) or the extension registers. */
+#if MODE == MOTIONPLUS
+__attribute__((section(".text.mp_mem"))) /* the code of the MotionPlus is larger: this one goes to a block of its own */
+#endif
 __attribute__((noinline)) static u32 memory(const struct slot *s, u32 reg, u32 addr)
 {
     if (!reg) {
@@ -501,11 +502,7 @@ static const u16 keys[16] = {0x0002, 0x0008, 0x0800, 0x0400, 0x0100, 0,      0x0
  * A is A, B is B, ZL is B and ZR is A as well; Y shakes and L is 1; with a Nunchuk R is its Z and X its C. The two stick clicks
  * have the rest: the right one is 2 and the left one lets the right stick tilt the remote.
  */
-#if MODE == MOTIONPLUS
-#define SHAKE 0 /* Skyward Sword is played with the gyroscopes: no button shakes, and the code of it is left out */
-#else
 #define SHAKE 0x0020
-#endif
 static const u16 keys[16] = {0x0008, 0x0001, 0x0800, 0,      0x0800, 0,      0x0400, 0x0400,
                              0,      0,      0x0010, 0x8000, 0x1000, 0x0200, 0x0004, 0x0002};
 #endif
@@ -533,7 +530,7 @@ __attribute__((noinline)) static void tilt(const struct slot *s, const u32 *raw,
 
 #if MODE == MOTIONPLUS
     if (s->mp) { /* the stick sideways turns the remote about the vertical, which the gyroscope sees and gravity does not */
-        tx = 0;
+        tx = (s->mp_tr * 5 + 128) >> 8; /* rolls by the same angle (a stick sideways while the left click is held) */
         /* up and down tilts it by the same angle as the pointer (0.0429 degrees a pixel: a count of 1 g is 26 sin(angle)), to the
          * nearest count: a count that flickers between two values would be noise when the game snaps the pitch to gravity */
         ty = (s->mp_ty * 5 + 128) >> 8;
@@ -580,20 +577,23 @@ __attribute__((noinline)) static void tilt(const struct slot *s, const u32 *raw,
  * (a swing out and a slow return, not two swings), and the pointer, the accelerometer and the gyroscopes all come from where it
  * points, so that they agree as the sensors of a real remote do. The noise of a resting stick is not a movement.
  */
-__attribute__((noinline)) static void mp_step(struct slot *s, const u32 *raw)
+__attribute__((noinline)) static void mp_step(struct slot *s, const u32 *raw, u32 roll)
 {
     u32 i;
 
-    for (i = 0; i < 2; i++) {
-        int t = ((int)raw[2 * i + 1] - (int)s->center[2 * i + 1]) >> 2, was = s->mp_pos[i], d, st, cap = i ? 580 : 600;
+    for (i = 0; i < 3; i++) {
+        u32 a = i == 1 ? 3 : 1; /* the stick: x for the yaw and the roll, y for the pitch */
+        int t = ((int)raw[a] - (int)s->center[a]) >> 2, was = s->mp_pos[i], d, st, cap = i == 2 ? 900 : i ? 580 : 600;
 
         if (t > -24 && t < 24)
             t = 0;
         else /* a full stick points 25 degrees away, as far as the screen goes for the game (600 pixels) */
-            t = t * (i ? 34 + g.tn[3] : 35 + g.tn[0]) >> 4;
+            t = t * (i == 2 ? 55 : i ? 34 : 35) >> 4;
+        if (i != 1 && roll == (i == 0)) /* the left click held: the stick rolls the remote (to steer a bird) and leaves the pointer */
+            t = 0;
         t = t < -cap ? -cap : t > cap ? cap : t;
         if (i)
-            s->mp_ty = t;
+            (&s->mp_ty)[i - 1] = t; /* mp_ty, mp_tr */
         d = t - was;
         st = d >> (i == 0 && t * t < was * was ? 4 : 2); /* with no camera to lock it, the pitch must come back as fast as it went */
         if (!st && d > 0)
@@ -604,38 +604,13 @@ __attribute__((noinline)) static void mp_step(struct slot *s, const u32 *raw)
 }
 
 /*
- * Tuning, with the game running: holding L, R, ZL and ZR (the game gets none of the buttons) turns the D-pad and the face buttons
- * into a panel. X, A, Y and B choose what to change: X how far the pointer goes sideways, A the gain of the pitch gyroscope, Y the gain
- * of the yaw gyroscope, B how far the pointer goes up and down. D-pad up raises it by a step, down lowers it.
- * Returns whether the chord is held.
- */
-__attribute__((noinline)) static u32 mp_tune(u32 k)
-{
-    u32 e = k & ~g.tprev, i;
-    signed char *p;
-
-    g.tprev = k;
-    if ((k & 0x2284) != 0x2284)
-        return 0;
-    for (i = 4; i--;) /* X, A, Y and B are the bits 3 to 6 of the buttons */
-        if (e >> (3 + i) & 1)
-            g.tsel = i;
-    p = g.tn + g.tsel;
-    if (e & 1 && *p < 7)
-        ++*p;
-    if (e & 0x4000 && *p > -8)
-        --*p;
-    return 1;
-}
-
-/*
  * The 6 bytes of the extension when a MotionPlus is on: the gyroscopes (fast range), which read how the remote turned in this
  * report (to the right the yaw reading goes down, up the pitch reading goes down too: KMPLS reads a pitch above its zero as the turn that the long axis of the accelerometer reads more for, and up reads less, so the gyroscope and gravity do not fight), and,
  * with the Nunchuk passed through (mode 5), the Nunchuk's own bytes in every other report with a few bits moved.
  */
 __attribute__((noinline)) static void mp_frame(struct slot *s, u8 *c)
 {
-    u32 yaw = 0x2000 - s->mp_d[0] * (GYRO + 3 * g.tn[2]), pitch = 0x2000 - s->mp_d[1] * (GYRO + 3 * g.tn[1]), n = c[5];
+    u32 yaw = 0x2000 - s->mp_d[0] * GYRO, pitch = 0x2000 - s->mp_d[1] * GYRO, roll = 0x2000 + s->mp_d[2] * GYRO, n = c[5];
 
     if (s->mp == 5 && (s->mp_f ^= 1)) {
         c[5] = (n & 0x20) | (n >> 1 & 0x40) | (c[4] & 1) << 7 | (n << 1 & 0x10) | (n << 2 & 0x0c);
@@ -643,10 +618,10 @@ __attribute__((noinline)) static void mp_frame(struct slot *s, u8 *c)
         return;
     }
     c[0] = yaw;
-    c[1] = 0x2000 & 0xff;
+    c[1] = roll;
     c[2] = pitch;
     c[3] = yaw >> 8 << 2;
-    c[4] = 0x2000 >> 8 << 2 | 1;
+    c[4] = roll >> 8 << 2 | 1;
     c[5] = pitch >> 8 << 2 | 2;
 }
 #endif
@@ -664,17 +639,13 @@ __attribute__((noinline)) static void remote_data(struct slot *s, const u8 *p, u
 
     sticks(s, p, raw);
     k = ~((u32)p[8] << 8 | p[9]) & 0xffff;
-#if MODE == MOTIONPLUS
-    if (s->mp && mp_tune(k)) /* the panel for tuning: the game gets no button */
-        k = 0;
-#endif
     if (k & SHAKE) {
         i = s->tick++ & 15;
         shake = 0x30 + 20 * (i < 8 ? i : 16 - i);
     }
 #if MODE == MOTIONPLUS
     if (s->mp)
-        mp_step(s, raw);
+        mp_step(s, raw, !(p[10] & 2));
 #endif
     tilt(s, raw, !(p[10] & 2), h + 2); /* the left stick click holds the remote upright, to roll by tilting */
 #if MODE == REMOTE

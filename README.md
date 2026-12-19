@@ -13,7 +13,8 @@ This fork adds a native **macOS (Apple Silicon) port** under [`macos/`](macos/),
 - Settings are stored in `~/Library/Application Support/TeconMoonWiiVCInjector/settings.json` instead of the Windows registry.
 - Wii games can use a Wii U Pro Controller: as a Classic Controller, a sideways Wii Remote or a Wii Remote with Nunchuk, picked by the game's disc ID (a patch of the package's `fw.img`, see [`macos/procon/README.md`](macos/procon/README.md); the Classic Controller, sideways and Nunchuk modes work on a console). The Nunchuk layout:
 
-  ![Wii U Pro Controller as a Wii Remote and Nunchuk](macos/procon/pro-controller-layout.svg)
+  ![Wii U Pro Controller as a Wii Remote and Nunchuk](macos/procon/pro-controller-nunchuk.png)
+  ![Wii U Pro Controller as a Wii Remote held sideways, then upright](macos/procon/pro-controller-sideways.png)
 - Packaging: `macos/package.sh` builds a self-contained `TeconMoonWiiVCInjector.app` (bundled .NET runtime and a minimal Java runtime). Download it from the [latest release](https://github.com/orenatobr/TeconmoonWiiVCInjector/releases/latest).
 
 **Install (Apple silicon):**

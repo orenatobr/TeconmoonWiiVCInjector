@@ -112,7 +112,8 @@ the controller it supports (a Classic Controller, a Wii Remote held sideways, or
 choose one or turn it off. If the game asks about the GamePad, answer No. See [`procon/README.md`](procon/README.md) for the
 button maps and what was checked.
 
-![Wii U Pro Controller as a Wii Remote and Nunchuk](procon/pro-controller-layout.svg)
+![Wii U Pro Controller as a Wii Remote and Nunchuk](procon/pro-controller-nunchuk.png)
+![Wii U Pro Controller as a Wii Remote held sideways, then upright](procon/pro-controller-sideways.png)
 
 ## Cheat codes (GameCube and Wii)
 

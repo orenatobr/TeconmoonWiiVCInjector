@@ -19,8 +19,10 @@ rumbles wherever it can (seen on a console: a game does not rumble with a Classi
 3. Wii Remote held sideways.
 4. Classic Controller, only for a game that takes no Wii Remote, and for a disc the table does not know.
 
-A game that requires MotionPlus is left unpatched (the Pro has no gyroscope), except The Legend of Zelda: Skyward Sword, which
-gets an emulated MotionPlus (below). `wii-controls-overrides.txt` corrects what the
+A game that requires MotionPlus gets the emulated MotionPlus (below): the Pro has no gyroscope, so the firmware pretends to have
+one whose gyroscopes follow the right stick. Skyward Sword was tuned for it, on a console; for the others (Wii Sports Resort,
+Red Steel 2, Wii Play Motion, FlingSmash and the like) it gets a game past its "add a MotionPlus" screen, and no more is known:
+a game that is played by swinging the remote may start and not be playable. `wii-controls-overrides.txt` corrects what the
 database gets wrong: Wario Land: Shake It! has no Nunchuk support, and Punch-Out!! punches with the Nunchuk by shaking each
 hand, which buttons do poorly, so both stay sideways.
 

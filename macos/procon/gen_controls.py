@@ -4,7 +4,7 @@
 The source is GameTDB's database, https://www.gametdb.com/wiitdb.zip (wiitdb.xml inside). The letter is the controller the Pro
 has to stand for, the first that applies, so that games rumble wherever they can:
 
-    m  MotionPlus is required: a Pro Controller has no gyroscope, so it is not patched
+    p  MotionPlus is required: the firmware pretends to have one (the gyroscopes follow the right stick)
     n  Wii Remote and Nunchuk: the game takes a Nunchuk, required or not
     r  Wii Remote alone, held sideways: every other game that takes a Wii Remote
     c  Classic Controller: only a game that takes no Wii Remote
@@ -36,7 +36,7 @@ DISC_TYPES = ("", "CUSTOM")  # retail Wii discs have no type; custom discs only 
 def mode_of(controls: dict[str, bool]) -> str:
     """The letter for a game, from its controls as {type: required}."""
     if controls.get("motionplus"):
-        return "m"
+        return "p"
     if "nunchuk" in controls:
         return "n"
     return "r" if "wiimote" in controls else "c"

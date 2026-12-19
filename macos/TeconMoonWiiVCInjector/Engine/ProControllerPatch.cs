@@ -64,7 +64,7 @@ public static class ProControllerPatch
         _ => throw new ArgumentOutOfRangeException(nameof(mode), mode, "this mode has no patch"),
     });
 
-    /// <summary>The mode a disc needs: <see cref="ProControllerMode.Off"/> when it requires MotionPlus.</summary>
+    /// <summary>The mode a disc needs: <see cref="ProControllerMode.Off"/> when the table says "m" (it gives "p", the emulated MotionPlus, to a disc that requires MotionPlus).</summary>
     /// <param name="gameId">Disc ID; its first four characters count.</param>
     /// <returns><see cref="ProControllerMode.Classic"/> for a disc the table does not know.</returns>
     public static ProControllerMode ModeFor(string gameId)

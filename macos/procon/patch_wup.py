@@ -33,7 +33,7 @@ sys.path.insert(0, str(HERE.parent / "autobooter"))
 from fix_wup import TITLE_KEY, decrypt_content, iv_for, parse_fst, read_tmd  # noqa: E402
 
 ASSETS = HERE.parent / "TeconMoonWiiVCInjector" / "Assets" / "procon"
-# the letter of a disc in the table: what the Pro stands for there ("m", MotionPlus, has no patch)
+# the letter of a disc in the table: what the Pro stands for there ("m", not given by the table any more, has no patch)
 PATCHES = {"c": ASSETS / "fw-procon.json", "r": ASSETS / "fw-procon-remote.json", "n": ASSETS / "fw-procon-nunchuk.json",
            "u": ASSETS / "fw-procon-upright.json", "f": ASSETS / "fw-procon-nunchuk-noaim.json",
            "p": ASSETS / "fw-procon-motionplus.json", "o": ASSETS / "fw-procon-otherm.json"}

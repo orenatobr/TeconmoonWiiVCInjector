@@ -98,17 +98,16 @@ Not tried on a console.
   40 degrees (the pointer stays where it is), and up and down still pitch it as before. The roll reaches the game by the
   gyroscope (a roll reading above its zero is the long axis x of the accelerometer reading less) and by gravity, which must agree
   as for the pitch (a test checks it). Without the click nothing rolls: the stick turns the pointer.
-- **The leap is the left click and the right stick.** Skyward Sword finds a quick move to the side from the gyroscope of the
-  remote: a turn of more than two turns a second (720 degrees a second) is a flag of its four flick detectors (`d_pad.cpp`:
-  yaw for left and right, pitch for up and down, and the pitch is looked at first). A stick cannot be that quick: a flick of the
-  right stick by its speed (v1.9.0 to v1.9.1) and the left stick with the click (v1.9.2) did not come out on a console. So the
-  leap is a button: hang from a ledge, hold L3 (click the left stick) and lean the right stick to the left or the right (the
-  same lean that rolls the remote). The game reads one sample of the gyroscope in a frame, the newest (EGG's CoreController
-  takes the first of the 16 samples that KPAD returns), which is 5 milliseconds of a 16 millisecond frame: a flick of one report
-  would be missed twice in three. So the flick lasts 7 reports of 120 pixels, 2.9 turns a second. One flick for each lean:
-  another comes only after the stick is let go and 42 reports have passed. Up and down are not leaps. The pointer sweeps with the
-  flick (840 pixels of yaw) and comes back to where it was in about a second. What the game does with a flick is known only
-  from its source, which says it reads one, not what the ledge asks beyond it.
+- **The leap is the left click and the left stick.** To hop from a ledge to the next, Skyward Sword wants two things in the
+  same frame (the ledge state of the game's code, `0x801f4cc8` in `main.dol` of SOUE01): the Nunchuk stick leaning to a side
+  (more than 0.05), and a **shake of the Wii Remote**, the shake flag of `d_pad.cpp` (an acceleration above 3 g, flag bit 5,
+  read by the player through `0x8023bb50`). It is the shake, not the gyroscope: the flick flags of the gyroscope (a turn of
+  more than 2 turns a second) are read in only two places, and only to draw the sword. So the three attempts before (a flick of
+  the right stick by its speed in v1.8.6 to v1.9.1, the left stick with the click as a gyroscope flick in v1.9.2, and a burst
+  of the right stick in v1.9.3) could not work, whatever the stick did to the gyroscope. Now: hang from a ledge, hold L3 (click
+  the left stick) and lean the left stick to the left or the right, more than two thirds of the way. The remote shakes as it does
+  with Y, and the stick's own lean is the direction of the hop. Y with the stick leaned does the same. Up and down are not hops.
+  The right stick with L3 still rolls the remote and does not shake it. The hop also asks for a landing in that direction.
 - **Y shakes**, as in the other modes: the Nunchuk and the remote, which Skyward Sword reads for the shield bash and the roll
   (the accelerometer of the Nunchuk, in the frames passed through the MotionPlus) and for the flap of the Loftwing.
 - Only two slots of state are kept in this patch (the game plays with one Pro), which leaves room for the roll.

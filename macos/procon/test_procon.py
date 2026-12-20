@@ -1182,12 +1182,12 @@ class MotionPlus(unittest.TestCase):
             self.start()
             self.link.pro.clicks = 0xC3 & ~2
             rolled = []
-            for _ in range(200):  # the leap of the stick going out comes first, and the pointer comes back from it
+            for _ in range(60):
                 r = self.state(stick)
                 f = self.ext(r)
                 rolled.append((f[1] | (f[4] >> 2) << 8, f[0] | (f[3] >> 2) << 8, basic_dots(r[6:16])[0][0], r[3]))
             self.assertEqual(rolled[-1][2], 445, "the camera sees the pointer where it was: it stays")
-            self.assertEqual({yaw for _, yaw, _, _ in rolled[-20:]}, {0x2000}, "and the yaw does not turn")
+            self.assertEqual({yaw for _, yaw, _, _ in rolled}, {0x2000}, "and the yaw does not turn")
             self.assertEqual(sum(roll - 0x2000 for roll, *_ in rolled) > 0, right, "to the right the roll reading goes up")
             self.assertEqual(rolled[-1][3] < 0x80, right, "and the long axis x reads less (it rolls to the right)")
             self.assertAlmostEqual(abs(rolled[-1][3] - 0x80), 18, delta=1)  # 40 degrees: 26 counts of 1 g are at most 17
@@ -1198,49 +1198,28 @@ class MotionPlus(unittest.TestCase):
         self.start()
         self.assertEqual({self.ext(self.state((0, 1100, 0, 0)))[1] for _ in range(20)}, {0, 0}, "no roll without the click: the pointer turns")
 
-    TWO_TURNS = round(2 * 360 * 3.63)  # gyroscope counts of 2 turns a second, which the game takes for a flick (d_pad.cpp)
-
-    def turned(self, sticks: tuple[int, int, int, int]) -> int:
-        """Gyroscope counts of a turn to the right (the yaw reading falls) in the report for these sticks."""
-        f = self.ext(self.state(sticks))
-        return 0x2000 - (f[0] | (f[3] >> 2) << 8)
-
-    def test_the_leap_is_the_left_click_and_the_right_stick_to_a_side_and_nothing_else_is(self) -> None:
-        """The leap of Skyward Sword is a quick move of the remote to the side (a turn of more than 2 turns a second, which the
-        game finds from the gyroscope, in the newest sample of a frame: so it must last longer than a report). A stick cannot
-        throw it, so the left click held and the right stick leaned to a side is one."""
+    def test_the_leap_is_the_left_click_and_the_left_stick_to_a_side_which_shake_the_remote(self) -> None:
+        """Skyward Sword hops from a ledge to the next when the Nunchuk stick leans to a side and the remote shakes, in the same
+        frame (the ledge state, 0x801f4cc8 of the game); the shake flag is an acceleration above 3 g. So the left click held and
+        the left stick leaned more than half way shake the remote as Y does, and nothing else does."""
+        self.activate(5)
+        for command in (0x13, 0x1A):
+            self.link.send(bytes([command, 0x06]))
         left_click, free = 0xC3 & ~2, 0xC3
-        for sign in (1, -1):
-            self.start()
-            self.link.pro.clicks = left_click
-            ramp = [sign * self.turned((0, sign * 40 * n, 0, 0)) for n in range(1, 30)]  # a slow lean, nowhere near 2 turns a second
-            flicks = [n for n, turn in enumerate(ramp) if turn >= self.TWO_TURNS]
-            self.assertGreaterEqual(len(flicks), 6, "a flick of six reports or more: one report would be missed by a frame")
-            self.assertEqual(flicks, list(range(flicks[0], flicks[0] + len(flicks))), "and in a row")
-            self.assertEqual(len(flicks), 7)
-            held = [sign * self.turned((0, sign * 1100, 0, 0)) for _ in range(120)]
-            self.assertLess(max(held), self.TWO_TURNS, "and the stick held there is not another")
-            back = [abs(self.turned((0, 0, 0, 0))) for _ in range(120)]
-            self.assertLess(max(back), self.TWO_TURNS, "nor is letting it go")
-            again = [sign * self.turned((0, sign * 1100, 0, 0)) for _ in range(10)]
-            self.assertEqual(sum(turn >= self.TWO_TURNS for turn in again), 7, "and the next is as good as the first")
-            self.start()  # the click not held: the stick is the pointer, and no leap
-            self.link.pro.clicks = free
-            self.assertLess(max(abs(self.turned((0, sign * 40 * n, 0, 0))) for n in range(1, 30)), self.TWO_TURNS)
-            self.assertLess(abs(self.turned((0, sign * 1100, 0, 0))), self.TWO_TURNS)
-            self.start()  # the left stick is Link's, click or not
-            self.link.pro.clicks = left_click
-            self.assertLess(max(abs(self.turned((sign * 40 * n, 0, 0, 0))) for n in range(1, 30)), self.TWO_TURNS)
-        self.link.pro.clicks = free
 
-    def test_after_a_leap_the_pointer_comes_back_to_where_it_was(self) -> None:
-        self.start()
-        self.link.pro.clicks = 0xC3 & ~2
-        centre = basic_dots(self.state()[6:16])[0][0]
-        for _ in range(200):
-            r = self.state((0, 1100, 0, 0))
-        self.assertEqual(basic_dots(r[6:16])[0][0], centre)
-        self.link.pro.clicks = 0xC3
+        def shaken(sticks: tuple[int, int, int, int], clicks: int) -> bool:
+            self.link.pro.clicks = clicks
+            seen = {self.state(sticks)[3] for _ in range(40)}
+            return max(seen) > 0x80 + 40
+        for sign in (1, -1):
+            self.assertTrue(shaken((sign * 1100, 0, 0, 0), left_click), "the left stick to a side, click held: the remote shakes")
+            self.assertTrue(shaken((sign * 700, 0, 0, 0), left_click), "even a lean of two thirds")
+            self.assertFalse(shaken((sign * 400, 0, 0, 0), left_click), "a gentle lean does not")
+            self.assertFalse(shaken((sign * 1100, 0, 0, 0), free), "the click not held: the stick is only Link's")
+            self.assertFalse(shaken((0, sign * 1100, 0, 0), left_click), "the right stick rolls the remote and does not shake it")
+            self.assertFalse(shaken((0, 0, sign * 1100, 0), left_click), "up or down is not a hop to a side")
+        self.assertEqual(self.state()[3], 0x80, "and it stops")
+        self.link.pro.clicks = free
 
     def test_y_shakes_the_nunchuk_and_the_remote(self) -> None:
         """The game finds a shake of the Nunchuk (bash, roll) from its accelerometer, which the passed through frames carry."""

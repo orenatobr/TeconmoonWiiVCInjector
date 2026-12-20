@@ -66,8 +66,8 @@ struct slot {
     u8 mp, mp_ph, mp_cs, mp_x, mp_ct, mp_f;
     /* where the remote the right stick stands for points (camera pixels: yaw, pitch, and roll), and how far it moved; and where the
      * stick wants the pitch and the roll: gravity follows them at once, the gyroscopes through the filter (see mp_step) */
-    short mp_pos[3], mp_d[3], mp_ty, mp_tr, mp_pt; /* mp_pt: where the stick wanted the yaw in the last report */
-    u8 mp_cd; /* the reports left before a flick of the stick counts again */
+    short mp_pos[3], mp_d[3], mp_ty, mp_tr;
+    u8 mp_cd; /* the reports left before a leap counts again */
 #endif
 };
 
@@ -162,7 +162,7 @@ __attribute__((noinline)) static void mp_write(struct slot *s, u32 addr, u32 v)
         s->mp = v;
         s->enc = 0; /* it starts plain: the game's key was for the Nunchuk */
         s->mp_ph = 1;
-        zero(s->mp_pos, 2 * sizeof(s->mp_pos) + 3 * sizeof(s->mp_ty) + sizeof(s->mp_cd)); /* up to mp_cd, which follows */
+        zero(s->mp_pos, 2 * sizeof(s->mp_pos) + 2 * sizeof(s->mp_ty) + sizeof(s->mp_cd)); /* up to mp_cd, which follows */
     } else if (s->mp && (addr == 0xa400f0 || (addr == 0xa400fe && !v))) {
         s->mp = 0;
         s->mp_ph = 1;
@@ -586,21 +586,23 @@ __attribute__((noinline)) static void tilt(const struct slot *s, const u32 *raw,
 #define GYRO 32 /* gyroscope counts for a pixel the remote turns between two reports */
 
 /*
- * Whether the stick, which wants the yaw at t, was just flicked sideways: Skyward Sword takes a turn of more than two turns a
- * second (a flag of its flick detectors, d_pad.cpp) for the quick move to the side of a leap, and the pointer's filter never
- * gets that fast. A flick is a move of 48 camera pixels or more in a report, away from the middle (the stick springing back is not
- * one), and it counts again only after 40 reports.
+ * The leap of Skyward Sword: a quick move of the remote to the side, which the game finds from the gyroscope, a turn of more than
+ * two turns a second (720 degrees a second) being a flag of its flick detectors (d_pad.cpp). A stick cannot be that quick, and
+ * no one throws a stick at the speed it takes, so the leap is a button: with the left click held (the right stick then rolls the
+ * remote and the pointer stays), the left stick leaning to a side, the one that moves Link along a ledge, is one flick that
+ * way, the whole way at once as far as the 14 bits of the gyroscope go (255 pixels in a report). Another comes only after the
+ * stick is let go, and 40 reports. It returns the move of the yaw for this report, or 0.
  */
-__attribute__((noinline, section(".text.mp_flick"))) static u32 mp_flick(struct slot *s, int t)
+__attribute__((noinline, section(".text.mp_flick"))) static int mp_flick(struct slot *s, const u32 *raw, u32 held)
 {
-    int v = t - s->mp_pt;
+    int u = held ? (int)(raw[0] - s->center[0]) >> 2 : 0, k = 0;
 
-    s->mp_pt = t;
-    if (s->mp_cd)
+    if (u * u > 22500) {
+        k = s->mp_cd ? 0 : u > 0 ? 255 : -255;
+        s->mp_cd = 40;
+    } else if (s->mp_cd)
         s->mp_cd--;
-    else if (v * t > 0 && (v > 47 || v < -47))
-        return s->mp_cd = 40;
-    return 0;
+    return k;
 }
 
 /*
@@ -618,22 +620,20 @@ __attribute__((noinline)) static void mp_step(struct slot *s, const u32 *raw, u3
 
     for (i = 0; i < 3; i++) {
         u32 a = i == 1 ? 3 : 1; /* the stick: x for the yaw and the roll, y for the pitch */
-        int t = ((int)raw[a] - (int)s->center[a]) >> 2, was = s->mp_pos[i], d, st, cap = mp_reach[i][0];
+        int t = ((int)raw[a] - (int)s->center[a]) >> 2, was = s->mp_pos[i], d, st, k, cap = mp_reach[i][0];
 
         if (t > -24 && t < 24)
             t = 0;
         else /* a full stick points 25 degrees away, as far as the screen goes for the game (600 pixels) */
             t = t * mp_reach[i][1] >> 4;
+        t = t < -cap ? -cap : t > cap ? cap : t;
         if (i != 1 && roll == (i == 0)) /* the left click held: the stick rolls the remote (to steer a bird) and leaves the pointer */
             t = 0;
-        t = t < -cap ? -cap : t > cap ? cap : t;
+        k = i ? 0 : mp_flick(s, raw, roll);
         if (i)
             (&s->mp_ty)[i - 1] = t; /* mp_ty, mp_tr */
         d = t - was;
-        if (i == 0 && mp_flick(s, t)) /* the whole way at once, as far as the 14 bits of the gyroscope go */
-            st = d > 255 ? 255 : d < -255 ? -255 : d;
-        else
-            st = d >> (i == 0 && t * t < was * was ? 4 : 2); /* with no camera to lock it, the pitch comes back as fast as it went */
+        st = k ? k : d >> (i == 0 && t * t < was * was ? 4 : 2); /* with no camera to lock it, the pitch comes back as fast as it went */
         if (!st && d > 0)
             st = 1; /* a negative d never shifts to zero */
         s->mp_d[i] = st;

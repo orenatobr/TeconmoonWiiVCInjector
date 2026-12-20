@@ -67,7 +67,7 @@ struct slot {
     /* where the remote the right stick stands for points (camera pixels: yaw, pitch, and roll), and how far it moved; and where the
      * stick wants the pitch and the roll: gravity follows them at once, the gyroscopes through the filter (see mp_step) */
     short mp_pos[3], mp_d[3], mp_ty, mp_tr;
-    u8 mp_cd; /* the reports left before a leap counts again */
+    signed char mp_cd; /* a leap: 48 to the right, -48 to the left, counting to 0 (the burst is the first 7, the rest keeps another from coming) */
 #endif
 };
 
@@ -588,21 +588,23 @@ __attribute__((noinline)) static void tilt(const struct slot *s, const u32 *raw,
 /*
  * The leap of Skyward Sword: a quick move of the remote to the side, which the game finds from the gyroscope, a turn of more than
  * two turns a second (720 degrees a second) being a flag of its flick detectors (d_pad.cpp). A stick cannot be that quick, and
- * no one throws a stick at the speed it takes, so the leap is a button: with the left click held (the right stick then rolls the
- * remote and the pointer stays), the left stick leaning to a side, the one that moves Link along a ledge, is one flick that
- * way, the whole way at once as far as the 14 bits of the gyroscope go (255 pixels in a report). Another comes only after the
- * stick is let go, and 40 reports. It returns the move of the yaw for this report, or 0.
+ * no one throws a stick at the speed it takes, so the leap is a button: with the left click held, the right stick leaning to a
+ * side is a flick that way (it rolls the remote too, and the pointer stays). The game reads the newest of the samples of a
+ * frame (EGG's CoreController takes the first of the 16 that KPAD gives), which is 5 milliseconds against 16 of a frame, so one
+ * report would be missed twice in three: the flick lasts 7 reports of 120 pixels (2.9 turns a second), 840 pixels of yaw that
+ * the pointer then comes back from. Another leap comes only after the stick is let go and 42 reports have passed. It takes how far
+ * the stick leans (0 when the click is not held) and returns the move of the yaw for this report, or 0.
  */
-__attribute__((noinline, section(".text.mp_flick"))) static int mp_flick(struct slot *s, const u32 *raw, u32 held)
+__attribute__((noinline, section(".text.mp_flick"))) static int mp_flick(struct slot *s, int u)
 {
-    int u = held ? (int)(raw[0] - s->center[0]) >> 2 : 0, k = 0;
+    int c = s->mp_cd, o = u * u > 22500; /* leaning past 150 of the 275 units of the stick */
 
-    if (u * u > 22500) {
-        k = s->mp_cd ? 0 : u > 0 ? 255 : -255;
-        s->mp_cd = 40;
-    } else if (s->mp_cd)
-        s->mp_cd--;
-    return k;
+    if (o && !c)
+        c = u > 0 ? 49 : -49; /* the burst is the reports at 49 down to 43 */
+    s->mp_cd = c - (c > 0) + (c < 0);
+    if (o && c * c < 1764)
+        s->mp_cd = c > 0 ? 42 : -42; /* the stick is still out: no other leap yet */
+    return c > 42 ? 120 : c < -42 ? -120 : 0;
 }
 
 /*
@@ -620,7 +622,7 @@ __attribute__((noinline)) static void mp_step(struct slot *s, const u32 *raw, u3
 
     for (i = 0; i < 3; i++) {
         u32 a = i == 1 ? 3 : 1; /* the stick: x for the yaw and the roll, y for the pitch */
-        int t = ((int)raw[a] - (int)s->center[a]) >> 2, was = s->mp_pos[i], d, st, k, cap = mp_reach[i][0];
+        int t = ((int)raw[a] - (int)s->center[a]) >> 2, u = t, was = s->mp_pos[i], d, st, k, cap = mp_reach[i][0];
 
         if (t > -24 && t < 24)
             t = 0;
@@ -629,7 +631,7 @@ __attribute__((noinline)) static void mp_step(struct slot *s, const u32 *raw, u3
         t = t < -cap ? -cap : t > cap ? cap : t;
         if (i != 1 && roll == (i == 0)) /* the left click held: the stick rolls the remote (to steer a bird) and leaves the pointer */
             t = 0;
-        k = i ? 0 : mp_flick(s, raw, roll);
+        k = i ? 0 : mp_flick(s, roll ? u : 0);
         if (i)
             (&s->mp_ty)[i - 1] = t; /* mp_ty, mp_tr */
         d = t - was;

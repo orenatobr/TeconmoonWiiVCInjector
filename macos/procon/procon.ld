@@ -33,7 +33,7 @@ SECTIONS
     .mp_e  : { *(.rodata.mp_calibration) *(.rodata.calibration) } > dead_e
     .cal   : { *(.rodata*) *(.text.lean .text.lean.*) } > printf_helpers
     .main  : { *(.text.translate_out .text.translate_out.*) *(.text.classic_data .text.classic_data.*) *(.text.remote_data .text.remote_data.*) *(.text.data_report .text.data_report.*) } > printf_engine
-    .in    : { *(.text.procon_in .text.procon_in.*) *(.text.memory .text.memory.*) *(.text.mp_flick) } > debug_strings2
+    .in    : { *(.text.procon_in .text.procon_in.*) *(.text.memory .text.memory.*) } > debug_strings2
     .out   : { *(.text.translate_in .text.translate_in.*) } > printf_table
     .small : { *(.text.find .text.find.*) *(.text.procon_out_entry .text.procon_out_entry.*) *(.text.procon_out .text.procon_out.*) } > format_helpers
     .rest  : { *(.text.read_reply .text.read_reply.*) *(.text.zero .text.zero.*) } > debug_strings

@@ -1182,12 +1182,12 @@ class MotionPlus(unittest.TestCase):
             self.start()
             self.link.pro.clicks = 0xC3 & ~2
             rolled = []
-            for _ in range(60):
+            for _ in range(200):  # the leap of the stick going out comes first, and the pointer comes back from it
                 r = self.state(stick)
                 f = self.ext(r)
                 rolled.append((f[1] | (f[4] >> 2) << 8, f[0] | (f[3] >> 2) << 8, basic_dots(r[6:16])[0][0], r[3]))
             self.assertEqual(rolled[-1][2], 445, "the camera sees the pointer where it was: it stays")
-            self.assertEqual({yaw for _, yaw, _, _ in rolled}, {0x2000}, "and the yaw does not turn")
+            self.assertEqual({yaw for _, yaw, _, _ in rolled[-20:]}, {0x2000}, "and the yaw does not turn")
             self.assertEqual(sum(roll - 0x2000 for roll, *_ in rolled) > 0, right, "to the right the roll reading goes up")
             self.assertEqual(rolled[-1][3] < 0x80, right, "and the long axis x reads less (it rolls to the right)")
             self.assertAlmostEqual(abs(rolled[-1][3] - 0x80), 18, delta=1)  # 40 degrees: 26 counts of 1 g are at most 17
@@ -1205,29 +1205,32 @@ class MotionPlus(unittest.TestCase):
         f = self.ext(self.state(sticks))
         return 0x2000 - (f[0] | (f[3] >> 2) << 8)
 
-    def test_the_leap_is_the_left_click_and_the_left_stick_to_a_side_and_nothing_else_is(self) -> None:
+    def test_the_leap_is_the_left_click_and_the_right_stick_to_a_side_and_nothing_else_is(self) -> None:
         """The leap of Skyward Sword is a quick move of the remote to the side (a turn of more than 2 turns a second, which the
-        game finds from the gyroscope): a stick cannot throw it, so the left click held and the left stick to a side is one."""
+        game finds from the gyroscope, in the newest sample of a frame: so it must last longer than a report). A stick cannot
+        throw it, so the left click held and the right stick leaned to a side is one."""
         left_click, free = 0xC3 & ~2, 0xC3
         for sign in (1, -1):
             self.start()
             self.link.pro.clicks = left_click
-            ramp = [sign * self.turned((sign * 40 * n, 0, 0, 0)) for n in range(1, 30)]  # a slow lean, nowhere near 2 turns a second
+            ramp = [sign * self.turned((0, sign * 40 * n, 0, 0)) for n in range(1, 30)]  # a slow lean, nowhere near 2 turns a second
             flicks = [n for n, turn in enumerate(ramp) if turn >= self.TWO_TURNS]
-            self.assertEqual(len(flicks), 1, "one flick, in the report the stick leans far enough")
-            held = [abs(self.turned((sign * 1100, 0, 0, 0))) for _ in range(120)]
+            self.assertGreaterEqual(len(flicks), 6, "a flick of six reports or more: one report would be missed by a frame")
+            self.assertEqual(flicks, list(range(flicks[0], flicks[0] + len(flicks))), "and in a row")
+            self.assertEqual(len(flicks), 7)
+            held = [sign * self.turned((0, sign * 1100, 0, 0)) for _ in range(120)]
             self.assertLess(max(held), self.TWO_TURNS, "and the stick held there is not another")
             back = [abs(self.turned((0, 0, 0, 0))) for _ in range(120)]
             self.assertLess(max(back), self.TWO_TURNS, "nor is letting it go")
-            self.assertGreaterEqual(sign * self.turned((sign * 1100, 0, 0, 0)), self.TWO_TURNS, "and the next is as good as the first")
-            self.start()  # the click not held: the stick is Link's, and no leap
+            again = [sign * self.turned((0, sign * 1100, 0, 0)) for _ in range(10)]
+            self.assertEqual(sum(turn >= self.TWO_TURNS for turn in again), 7, "and the next is as good as the first")
+            self.start()  # the click not held: the stick is the pointer, and no leap
             self.link.pro.clicks = free
-            self.assertLess(max(abs(self.turned((sign * 40 * n, 0, 0, 0))) for n in range(1, 30)), self.TWO_TURNS)
-            self.assertLess(abs(self.turned((sign * 1100, 0, 0, 0))), self.TWO_TURNS)
-            self.start()  # the right stick, thrown, is the pointer and not a leap, held click or not
-            self.assertLess(abs(self.turned((0, sign * 370, 0, 0))), self.TWO_TURNS)
+            self.assertLess(max(abs(self.turned((0, sign * 40 * n, 0, 0))) for n in range(1, 30)), self.TWO_TURNS)
+            self.assertLess(abs(self.turned((0, sign * 1100, 0, 0))), self.TWO_TURNS)
+            self.start()  # the left stick is Link's, click or not
             self.link.pro.clicks = left_click
-            self.assertLess(abs(self.turned((0, sign * 1100, 0, 0))), self.TWO_TURNS, "and it is the roll with the click")
+            self.assertLess(max(abs(self.turned((sign * 40 * n, 0, 0, 0))) for n in range(1, 30)), self.TWO_TURNS)
         self.link.pro.clicks = free
 
     def test_after_a_leap_the_pointer_comes_back_to_where_it_was(self) -> None:
@@ -1235,7 +1238,7 @@ class MotionPlus(unittest.TestCase):
         self.link.pro.clicks = 0xC3 & ~2
         centre = basic_dots(self.state()[6:16])[0][0]
         for _ in range(200):
-            r = self.state((1100, 0, 0, 0))
+            r = self.state((0, 1100, 0, 0))
         self.assertEqual(basic_dots(r[6:16])[0][0], centre)
         self.link.pro.clicks = 0xC3
 

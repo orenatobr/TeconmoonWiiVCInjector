@@ -15,7 +15,7 @@ made from [GameTDB](https://www.gametdb.com)'s controller lists. The first of th
 rumbles wherever it can (seen on a console: a game does not rumble with a Classic Controller):
 
 1. Wii Remote and Nunchuk, when the game takes a Nunchuk, required or not.
-2. Wii Remote pointed at the screen (only from `wii-controls-overrides.txt`: the database has no orientation).
+2. Wii Remote pointed at the screen (only from `wii-controls-overrides.txt`: the database has no orientation). Listed by hand are the games that are only pointing: Toy Story Mania!, Endless Ocean 1 and 2, Mad Dog McCree, Angry Birds Star Wars and Trilogy, Wii Chess, Sesame Street, and the point and click adventures (Agatha Christie, Another Code: R, Broken Sword, Freddi Fish, Pajama Sam, Spy Fox). Games that mix both holds (Wii Party, Mario Party 9) stay sideways, where the right stick still points. Chosen from what the games are, not tested on a console.
 3. Wii Remote held sideways.
 4. Classic Controller, only for a game that takes no Wii Remote, and for a disc the table does not know.
 

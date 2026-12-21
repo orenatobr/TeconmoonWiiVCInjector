@@ -1198,10 +1198,11 @@ class MotionPlus(unittest.TestCase):
         self.start()
         self.assertEqual({self.ext(self.state((0, 1100, 0, 0)))[1] for _ in range(20)}, {0, 0}, "no roll without the click: the pointer turns")
 
-    def test_the_leap_is_both_sticks_to_the_same_side_which_shake_the_remote(self) -> None:
+    def test_the_leap_is_both_sticks_the_same_way_which_shake_the_remote(self) -> None:
         """Skyward Sword hops from a ledge to the next when the Nunchuk stick leans to a side and the remote shakes, in the same
         frame (the ledge state, 0x801f4cc8 of the game); the shake flag is an acceleration above 3 g. So both sticks leaned more than
-        half way to the same side shake the remote as Y does. Nothing else does, and not with the left click held (that rolls)."""
+        half way the same way (left, right, up or down) shake the remote as Y does. Nothing else does, and not with the left click held
+        (that rolls)."""
         self.activate(5)
         for command in (0x13, 0x1A):
             self.link.send(bytes([command, 0x06]))
@@ -1221,7 +1222,14 @@ class MotionPlus(unittest.TestCase):
             self.assertFalse(shaken((sign * 1100, sign * 400, 0, 0), free), "the right stick only touched does not")
             self.assertFalse(shaken((0, sign * 1100, 0, 0), free), "the right stick alone does not")
             self.assertFalse(shaken((0, sign * 1100, 0, 0), left_click), "the right stick rolls the remote and does not shake it")
-            self.assertFalse(shaken((0, 0, sign * 1100, 0), left_click), "up or down is not a hop to a side")
+            self.assertTrue(shaken((0, 0, sign * 1100, sign * 1100), free), "both sticks up (or down): the remote shakes")
+            self.assertTrue(shaken((0, 0, sign * 700, sign * 700), free), "even a lean of two thirds")
+            self.assertFalse(shaken((0, 0, sign * 1100, -sign * 1100), free), "up with down does not")
+            self.assertFalse(shaken((0, 0, sign * 1100, sign * 400), free), "the right stick only touched does not")
+            self.assertFalse(shaken((0, 0, sign * 1100, 0), free), "the left stick alone up or down does not")
+            self.assertFalse(shaken((0, 0, 0, sign * 1100), free), "the right stick alone up or down does not")
+            self.assertFalse(shaken((0, 0, sign * 1100, sign * 1100), left_click), "with the click held it does not")
+            self.assertFalse(shaken((sign * 1100, -sign * 1100, sign * 1100, -sign * 1100), free), "nor a mix of opposites")
         self.assertEqual(self.state()[3], 0x80, "and it stops")
         self.link.pro.clicks = free
 

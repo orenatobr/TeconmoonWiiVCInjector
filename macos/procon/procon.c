@@ -597,14 +597,21 @@ __attribute__((section(".rodata.mp_reach"))) static const short mp_reach[3][2] =
  * What Skyward Sword asks for to leap from a ledge to the next (the ledge state, 0x801f4cc8 of the game's code): the Nunchuk
  * stick leaning to a side (more than 0.05) and a shake of the Wii Remote, the shake flag of d_pad.cpp (the acceleration above
  * 3 g), in that very frame. The gyroscope is not asked for (its flick flags only draw the sword). The stick is the left one, so
- * the leap is the left stick and the right stick leaning to the same side (more than half way each), which shakes the remote as
- * Y does. With the left click held the right stick rolls the remote instead and nothing shakes. It returns the shake button to add, or 0.
+ * the leap is the left stick and the right stick leaning the same way, to a side or up or down (more than half way each), which
+ * shakes the remote as Y does. With the left click held the right stick rolls the remote instead and nothing shakes. It returns
+ * the shake button to add, or 0.
  */
+/* Both sticks past half way (600 of 1100) the same way. */
+__attribute__((noinline, section(".text.mp_lean"))) static u32 mp_lean(int u, int v)
+{
+    return (u32)(u + 600) > 1200 && (u32)(v + 600) > 1200 && (u ^ v) >= 0;
+}
+
 __attribute__((noinline, section(".text.mp_leap"))) static u32 mp_leap(const struct slot *s, const u32 *raw, u32 roll)
 {
-    int u = (int)raw[0] - (int)s->center[0], v = (int)raw[1] - (int)s->center[1], w = u > 600 ? 1 : u < -600 ? -1 : 0;
+    const u16 *c = s->center; /* sideways (the x of both sticks), then up or down (the y of both) */
 
-    return w && !roll && v * w > 600 ? SHAKE : 0; /* both sticks to the same side (w), the click not held: it rolls */
+    return !roll && (mp_lean(raw[0] - c[0], raw[1] - c[1]) || mp_lean(raw[2] - c[2], raw[3] - c[3])) ? SHAKE : 0;
 }
 
 __attribute__((noinline)) static u32 mp_step(struct slot *s, const u32 *raw, u32 roll)

@@ -203,7 +203,7 @@ def svg(title: str, subtitle: str, boxes: tuple, extras: str, footer: str) -> st
 PICTURES = {
     "pro-controller-nunchuk": (
         "Wii Remote + Nunchuk", "Wii U Pro Controller: the layout for every game that takes a Nunchuk", NUNCHUK, "",
-        "Skyward Sword: L3 + right stick rolls the remote (Loftwing), both sticks to the same side is the ledge leap. Y shakes. "
+        "Skyward Sword: L3 + right stick rolls the remote (Loftwing), both sticks the same way (left, right, up, down) is the leap. Y shakes. "
         "Plug in the real Wii Remote and it works as ever."),
     "pro-controller-sideways": (
         "Wii Remote sideways, then upright", "Wii U Pro Controller: the NES-style grip, with the switch to pointing and upright",

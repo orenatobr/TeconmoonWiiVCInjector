@@ -39,7 +39,7 @@ SECTIONS
     .rest  : { *(.text.read_reply .text.read_reply.*) *(.text.zero .text.zero.*) } > debug_strings
     .more  : { *(.text.dots .text.dots.*) *(.text.tilt .text.tilt.*) *(.text.sticks .text.sticks.*) *(.text.mp_dots) *(.text.mp_status .text.mp_status.*) } > debug_strings3
     .mp_a  : { *(.text.mp_frame .text.mp_frame.*) } > dead_a
-    .mp_b  : { *(.text.mp_step .text.mp_step.*) } > dead_b
+    .mp_b  : { *(.text.mp_step .text.mp_step.*) *(.text.mp_lean) } > dead_b
     .mp_f  : { *(.text.mp_memory .text.mp_memory.*) } > printf_table
     .mp_g  : { *(.text.mp_translate_in) } > dead_h
     .mp_h  : { *(.text.mp_mem) *(.text.mp_leap) } > dead_g

@@ -42,7 +42,7 @@ SECTIONS
     .mp_b  : { *(.text.mp_step .text.mp_step.*) } > dead_b
     .mp_f  : { *(.text.mp_memory .text.mp_memory.*) } > printf_table
     .mp_g  : { *(.text.mp_translate_in) } > dead_h
-    .mp_h  : { *(.text.mp_mem) } > dead_g
+    .mp_h  : { *(.text.mp_mem) *(.text.mp_leap) } > dead_g
     .mp_j  : { *(.text.mp_tilt) } > dead_f
     .mp_i  : { *(.text.mp_write .text.mp_write.*) } > dead_d
     .bss (NOLOAD) : { *(.bss*) } > state

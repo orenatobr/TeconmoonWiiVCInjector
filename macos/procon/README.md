@@ -109,8 +109,12 @@ Not tried on a console.
   worked on a console in v1.9.4 with the left click and the left stick, which v1.9.6 replaced by this). The remote shakes as it
   does with Y, and the left stick's own lean is the direction of the hop. Y with the stick leaned does the same. Up and
   down work the same way for the leaps up and down (both sticks up, or both down; confirmed on a console for left and right in
-  v1.9.6). The sticks to opposite ways do not leap, nor does the left click held (the right stick rolls the remote then). The
+  v1.9.6). The sticks to opposite ways do not leap, nor does the left click held with the right stick (it rolls the remote then). The
   hop also asks for a landing in that direction.
+- **Link's roll is the left click while running.** Skyward Sword rolls on a shake of the Nunchuk while running. With the left click
+  (L3) held and the left stick pushed (more than 0.55 of its travel, any direction) the remote and the Nunchuk shake as with Y, so
+  run and press L3. Y does the same. The click alone, a walk, or the right stick (which rolls the remote for the Loftwing) do
+  not shake, so the Loftwing does not flap. Side effect: L3 with the left stick pushed sideways at a ledge also leaps.
 - **Y shakes**, as in the other modes: the Nunchuk and the remote, which Skyward Sword reads for the shield bash and the roll
   (the accelerometer of the Nunchuk, in the frames passed through the MotionPlus) and for the flap of the Loftwing.
 - Only two slots of state are kept in this patch (the game plays with one Pro), which leaves room for the roll.

@@ -369,8 +369,8 @@ R2DE n
 R2DJ n
 R2DP n
 R2EJ n
-R2FE r
-R2FP r
+R2FE u
+R2FP u
 R2GE n
 R2GJ n
 R2GP n
@@ -496,7 +496,7 @@ R4CP n
 R4DD n
 R4EE n
 R4EJ n
-R4EP r
+R4EP u
 R4FE n
 R4FP n
 R4IP n
@@ -551,8 +551,8 @@ R5EP n
 R5FE n
 R5FP n
 R5GE n
-R5IE r
-R5IP r
+R5IE u
+R5IP u
 R5IR n
 R5IX n
 R5JE n
@@ -1000,8 +1000,8 @@ RDJP n
 RDKE n
 RDKJ n
 RDKP n
-RDLE r
-RDLP r
+RDLE u
+RDLP u
 RDME n
 RDMJ n
 RDMP n
@@ -1124,7 +1124,7 @@ RFAJ n
 RFAP n
 RFBE n
 RFBJ n
-RFBP r
+RFBP u
 RFCE n
 RFCJ n
 RFCP n
@@ -1433,8 +1433,8 @@ RJOE n
 RJOJ n
 RJOP n
 RJPJ n
-RJQE r
-RJQP r
+RJQE u
+RJQP u
 RJRE n
 RJRJ n
 RJRP n
@@ -1734,7 +1734,7 @@ RNNX n
 RNNY n
 RNNZ n
 RNOJ n
-RNOP r
+RNOP u
 RNPE n
 RNPJ n
 RNPK n
@@ -1902,7 +1902,7 @@ RQ4E n
 RQ4J n
 RQ4P n
 RQ5E n
-RQ5X r
+RQ5X u
 RQ6E n
 RQ6P n
 RQ6X n
@@ -1919,8 +1919,8 @@ RQBP n
 RQBX n
 RQCE n
 RQCJ n
-RQEE r
-RQEP r
+RQEE u
+RQEP u
 RQFE n
 RQFP n
 RQGE n
@@ -1949,7 +1949,7 @@ RQRP n
 RQSE n
 RQSP n
 RQTE n
-RQTP r
+RQTP u
 RQUE n
 RQVE n
 RQWE n
@@ -2072,7 +2072,7 @@ RSIE n
 RSIJ n
 RSIP n
 RSJE n
-RSJP r
+RSJP u
 RSKE n
 RSKP n
 RSKX n
@@ -2195,7 +2195,7 @@ RTVE n
 RTVP n
 RTWE n
 RTWP n
-RTYP r
+RTYP u
 RTZE n
 RTZJ n
 RTZK n
@@ -2735,8 +2735,8 @@ S7AP n
 S7BE n
 S7BP r
 S7CJ n
-S7DE r
-S7DP r
+S7DE u
+S7DP u
 S7EE n
 S7EP n
 S7FE n
@@ -2786,8 +2786,8 @@ SATE n
 SAUJ n
 SAVE n
 SAVX n
-SAWE r
-SAWP r
+SAWE u
+SAWP u
 SAXP n
 SAYE n
 SAYP n
@@ -3010,9 +3010,9 @@ SERJ n
 SERK n
 SERP n
 SERV n
-SESE r
-SESP r
-SESU r
+SESE u
+SESP u
+SESU u
 SEUP r
 SEVP r
 SEZJ n
@@ -3667,10 +3667,10 @@ SRYJ n
 SRYP r
 SRZE n
 SS2P n
-SS3E r
-SS3U r
-SS4E r
-SS4U r
+SS3E u
+SS3U u
+SS4E u
+SS4U u
 SS5E n
 SS6U n
 SS7E n
@@ -3715,7 +3715,7 @@ SSQP r
 SSQW n
 SSRE n
 SSRP n
-SSSE r
+SSSE u
 SSTE n
 SSTP n
 SSUE n

@@ -98,16 +98,17 @@ Not tried on a console.
   40 degrees (the pointer stays where it is), and up and down still pitch it as before. The roll reaches the game by the
   gyroscope (a roll reading above its zero is the long axis x of the accelerometer reading less) and by gravity, which must agree
   as for the pitch (a test checks it). Without the click nothing rolls: the stick turns the pointer.
-- **The leap is the left click and the left stick.** To hop from a ledge to the next, Skyward Sword wants two things in the
+- **The leap is both sticks to the same side, or the left click and the left stick.** To hop from a ledge to the next, Skyward Sword wants two things in the
   same frame (the ledge state of the game's code, `0x801f4cc8` in `main.dol` of SOUE01): the Nunchuk stick leaning to a side
   (more than 0.05), and a **shake of the Wii Remote**, the shake flag of `d_pad.cpp` (an acceleration above 3 g, flag bit 5,
   read by the player through `0x8023bb50`). It is the shake, not the gyroscope: the flick flags of the gyroscope (a turn of
   more than 2 turns a second) are read in only two places, and only to draw the sword. So the three attempts before (a flick of
   the right stick by its speed in v1.8.6 to v1.9.1, the left stick with the click as a gyroscope flick in v1.9.2, and a burst
-  of the right stick in v1.9.3) could not work, whatever the stick did to the gyroscope. Now: hang from a ledge, hold L3 (click
-  the left stick) and lean the left stick to the left or the right, more than two thirds of the way. The remote shakes as it does
-  with Y, and the stick's own lean is the direction of the hop. Y with the stick leaned does the same. Up and down are not hops.
-  The right stick with L3 still rolls the remote and does not shake it. The hop also asks for a landing in that direction.
+  of the right stick in v1.9.3) could not work, whatever the stick did to the gyroscope. Now: hang from a ledge and lean the left
+  stick and the right stick to the same side, left with left or right with right (more than two thirds of the way each), or, as
+  confirmed on a console in v1.9.4, hold L3 (click the left stick) and lean the left stick alone. The remote shakes as it does
+  with Y, and the left stick's own lean is the direction of the hop. Y with the stick leaned does the same. Up and down are not
+  hops, nor are the sticks to opposite sides. The right stick alone, or with L3, only turns or rolls the remote and does not shake it. The hop also asks for a landing in that direction.
 - **Y shakes**, as in the other modes: the Nunchuk and the remote, which Skyward Sword reads for the shield bash and the roll
   (the accelerometer of the Nunchuk, in the frames passed through the MotionPlus) and for the flap of the Loftwing.
 - Only two slots of state are kept in this patch (the game plays with one Pro), which leaves room for the roll.

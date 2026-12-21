@@ -598,8 +598,8 @@ __attribute__((section(".rodata.mp_reach"))) static const short mp_reach[3][2] =
  * stick leaning to a side (more than 0.05) and a shake of the Wii Remote, the shake flag of d_pad.cpp (the acceleration above
  * 3 g), in that very frame. The gyroscope is not asked for (its flick flags only draw the sword). The stick is the left one, so
  * the leap is the left stick and the right stick leaning the same way, to a side or up or down (more than half way each), which
- * shakes the remote as Y does. With the left click held the right stick rolls the remote instead and nothing shakes. It returns
- * the shake button to add, or 0.
+ * shakes the remote as Y does. With the left click held it is the roll of Link: the left stick pushed (running) shakes the Nunchuk
+ * and the remote as Y does, and the right stick then rolls the remote and takes no part. It returns the shake button to add, or 0.
  */
 /* Both sticks past half way (600 of 1100) the same way. */
 __attribute__((noinline, section(".text.mp_lean"))) static u32 mp_lean(int u, int v)
@@ -609,9 +609,15 @@ __attribute__((noinline, section(".text.mp_lean"))) static u32 mp_lean(int u, in
 
 __attribute__((noinline, section(".text.mp_leap"))) static u32 mp_leap(const struct slot *s, const u32 *raw, u32 roll)
 {
-    const u16 *c = s->center; /* sideways (the x of both sticks), then up or down (the y of both) */
+    u32 i;
 
-    return !roll && (mp_lean(raw[0] - c[0], raw[1] - c[1]) || mp_lean(raw[2] - c[2], raw[3] - c[3])) ? SHAKE : 0;
+    for (i = 0; i < 4; i += 2) { /* sideways (the x of both sticks), then up or down (the y of both) */
+        int u = (int)raw[i] - s->center[i], v = roll ? u : (int)raw[i + 1] - s->center[i + 1]; /* the click held: the left stick alone, running */
+
+        if (mp_lean(u, v))
+            return SHAKE;
+    }
+    return 0;
 }
 
 __attribute__((noinline)) static u32 mp_step(struct slot *s, const u32 *raw, u32 roll)

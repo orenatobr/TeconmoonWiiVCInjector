@@ -51,7 +51,7 @@ NUNCHUK = (
     ("l", 190, "ZL = B", "The trigger of the remote", BUTTON, ZL),
     ("l", 282, "L = 1", "Wii Remote button 1", BUTTON, L),
     ("l", 410, "Left stick = Nunchuk stick", "Move", STICK, LS),
-    ("l", 520, "Hold L3 (click left stick)", "Right stick rolls, left stick sideways leaps", MOTION, L3),
+    ("l", 520, "Hold L3 (click left stick)", "Right stick rolls the remote", MOTION, L3),
     ("l", 650, "D-pad = D-pad", "Camera, menus, items", SYSTEM, DPAD),
     ("r", 190, "ZR = A", "Jump, confirm", BUTTON, ZR),
     ("r", 282, "R = Z (Nunchuk)", "Crouch, lock on", BUTTON, R),
@@ -203,7 +203,7 @@ def svg(title: str, subtitle: str, boxes: tuple, extras: str, footer: str) -> st
 PICTURES = {
     "pro-controller-nunchuk": (
         "Wii Remote + Nunchuk", "Wii U Pro Controller: the layout for every game that takes a Nunchuk", NUNCHUK, "",
-        "Skyward Sword: L3 + right stick rolls the remote (Loftwing), both sticks to the same side (or L3 + left stick) is the ledge leap. Y shakes. "
+        "Skyward Sword: L3 + right stick rolls the remote (Loftwing), both sticks to the same side is the ledge leap. Y shakes. "
         "Plug in the real Wii Remote and it works as ever."),
     "pro-controller-sideways": (
         "Wii Remote sideways, then upright", "Wii U Pro Controller: the NES-style grip, with the switch to pointing and upright",

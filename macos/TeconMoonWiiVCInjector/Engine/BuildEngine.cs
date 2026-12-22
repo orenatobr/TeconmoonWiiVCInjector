@@ -23,6 +23,14 @@ public static class BuildEngine
         return System.Text.RegularExpressions.Regex.Replace(s, @"\s+(-\s+)+", " - ").Trim().TrimEnd('.', ' ');
     }
 
+    /// <summary>Puts the Gecko and settings files of a GameCube game into the folder that becomes the root of the virtual disc (see <see cref="PackageFiles"/>).</summary>
+    static void AddPackageFiles(BuildOptions o, string filesDir, CancellationToken ct)
+    {
+        if (PackageFiles.DiscId(o.GamePath) is not { } id6) { Emit("Package files: the disc id has no maker code, nothing added"); return; }
+        var items = PackageFiles.ForAsync(id6, PackageFiles.DiscRevision(o.GamePath), GameSettings.WidescreenOff(id6), Emit, ct).GetAwaiter().GetResult();
+        PackageFiles.Write(filesDir, items);
+    }
+
     /// <summary>Output folder name: "[WUP][WII|NGC] Name - Subtitle", the layout the WUP installer on the Wii U accepts.</summary>
     internal static string FolderName(string system, string title1, string? title2)
     {
@@ -267,6 +275,8 @@ public static class BuildEngine
                 // ISO and GCM are copied; CISO, RVZ and NKit images are unpacked to a plain ISO (Nintendont gets game.iso)
                 GcImage.PrepareIso(o.GamePath, Path.Combine(b, "files", "game.iso"), null, ct);
                 if (!string.IsNullOrEmpty(o.Game2Path)) GcImage.PrepareIso(o.Game2Path, Path.Combine(b, "files", "disc2.iso"), null, ct);
+                // the Gecko and settings files of the game go into the package, next to game.iso: the Teconmoon Nintendont reads them from the virtual disc
+                if (!custom) AddPackageFiles(o, Path.Combine(b, "files"), ct);
                 break;
         }
         exec(wit, ["copy", b, "--DEST", iso, "-ovv", "--links", "--iso"], null);

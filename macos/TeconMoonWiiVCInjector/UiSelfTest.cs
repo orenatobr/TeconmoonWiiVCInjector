@@ -552,6 +552,69 @@ E0000000 80008000 //end
             T("nintendont build: the shipped boot.dol keeps a PAL option the game settings ask for", System.Text.Encoding.ASCII.GetString(shippedDol).Contains("PAL disc: Force Progressive kept"));
             T("nintendont build: the shipped boot.dol applies a forced video mode from the game settings", System.Text.Encoding.ASCII.GetString(shippedDol).Contains("Game settings: Video mode"));
             T("nintendont build: the shipped boot.dol reads the per game settings file", System.Text.Encoding.ASCII.GetString(shippedDol).Contains("%s:/teconmoon/%s.ini"));
+            // --- the Gecko and settings files a GameCube package carries (Engine/PackageFiles.cs); the real build with wit is WIIVC_PACKAGEFILES=1
+            {
+                var forkPaths = (string id) => PackageFiles.ForkFilesFor(id).Select(i => i.Path).OrderBy(x => x, StringComparer.Ordinal).ToArray();
+                T("package files: Crystal Chronicles gets its ini, the family ini and both Gecko files",
+                    forkPaths("GCCE01").SequenceEqual(["codes/GCCE01.gct", "codes/GCCE01.static.gct", "teconmoon/GCCE.ini", "teconmoon/GCC_.ini"]), string.Join(" ", forkPaths("GCCE01")));
+                T("package files: another region of the game gets the family ini and its own, not the file of the USA disc",
+                    forkPaths("GCCP01").SequenceEqual(["teconmoon/GCC_.ini"]), string.Join(" ", forkPaths("GCCP01")));
+                T("package files: the settings and codes of the release zip are in the snapshot (Skies of Arcadia PAL)",
+                    forkPaths("GEAP8P").SequenceEqual(["codes/GEAP8P.gct", "teconmoon/GEAP.ini"]), string.Join(" ", forkPaths("GEAP8P")));
+                T("package files: a game the fork has nothing for gets no fork file", forkPaths("ZZZZ01").Length == 0 && forkPaths("not an id").Length == 0);
+                T("package files: the snapshot says which release it comes from and every file has its hash",
+                    File.ReadAllText(Path.Combine(PackageFiles.ForkDir, "FORK-FILES.txt")) is var ff && ff.Contains("source release v") && ff.Contains("  teconmoon/GCCE.ini") && ff.Contains("  codes/GCCE01.static.gct"));
+                var logLines = new List<string>();
+                Cheat Ck(string name, params (uint, uint)[] lines) => new() { Name = name, Source = "Gecko", Lines = [.. lines] };
+                var listed = new List<Cheat>
+                {
+                    Ck("60 FPS", (0x04001000u, 1u)), Ck("Widescreen (16:9)", (0x04002000u, 0x3F400000u)), Ck("Widescreen alternative", (0x04002000u, 0x3F800000u)),
+                    Ck("Widescreen HUD", (0x04003000u, 2u)), new() { Name = "Widescreen AR", Source = "Action Replay", Lines = [(0x74004000u, 0u)], Unusable = "no Gecko equivalent" },
+                    Ck("Widescreen with an insert", (0xC2005000u, 1u), (0x60000000u, 0u)), Ck("Widescreen on the same insert", (0xC2005000u, 1u), (0x4E800020u, 0u)),
+                };
+                T("package files: widescreen cheats keep the first of two that write to the same address and leave out other codes and unusable ones",
+                    PackageFiles.WidescreenCheats(listed).Select(c => c.Name).SequenceEqual(["Widescreen (16:9)", "Widescreen HUD", "Widescreen with an insert"]),
+                    string.Join(", ", PackageFiles.WidescreenCheats(listed).Select(c => c.Name)));
+                var oldFetch = PackageFiles.Fetch;
+                var pfAsked = new List<string>();
+                try
+                {
+                    PackageFiles.Fetch = (id, rev, _) => { pfAsked.Add($"{id}/{rev}"); return Task.FromResult(listed); };
+                    var forkGame = PackageFiles.ForAsync("GCCE01", 0, false, logLines.Add).GetAwaiter().GetResult();
+                    T("package files: a game on the fork's list does not read the cheat lists", pfAsked.Count == 0 && forkGame.Count == 4 && forkGame.All(i => i.Origin == "Teconmoon Nintendont"));
+                    var noWide = PackageFiles.ForAsync("GCCE01", 0, true, logLines.Add).GetAwaiter().GetResult();
+                    T("package files: Widescreen = False takes only the widescreen Gecko file out, the static fix stays",
+                        noWide.Select(i => i.Path).OrderBy(x => x, StringComparer.Ordinal).SequenceEqual(["codes/GCCE01.static.gct", "teconmoon/GCCE.ini", "teconmoon/GCC_.ini"]));
+                    var pfOther = PackageFiles.ForAsync("GALE01", 0, false, logLines.Add).GetAwaiter().GetResult();
+                    T("package files: any other game gets one Gecko file with the widescreen codes, asked for by its exact id and revision",
+                        pfAsked is ["GALE01/0"] && pfOther is [{ Path: "codes/GALE01.gct" } g]
+                        && g.Data.SequenceEqual(CheatCodes.BuildGct([listed[1], listed[3], listed[5]])));
+                    pfAsked.Clear();
+                    T("package files: Widescreen = False and no list means nothing, and the lists are not read",
+                        PackageFiles.ForAsync("GALE01", 0, true, logLines.Add).GetAwaiter().GetResult().Count == 0 && pfAsked.Count == 0);
+                    PackageFiles.Fetch = (_, _, _) => throw new HttpRequestException("offline");
+                    logLines.Clear();
+                    T("package files: lists that cannot be read give no file and a log line, not a failure",
+                        PackageFiles.ForAsync("GALE01", 0, false, logLines.Add).GetAwaiter().GetResult().Count == 0 && logLines.Any(l => l.Contains("could not be read") && l.Contains("offline")));
+                }
+                finally { PackageFiles.Fetch = oldFetch; }
+                var pfUrls = new List<string>();
+                using (var spy = new HttpClient(new StubHandler(r => { pfUrls.Add(r.RequestUri!.AbsoluteUri); return new HttpResponseMessage(System.Net.HttpStatusCode.NotFound); })))
+                {
+                    CheatCodes.DownloadAsync("GALE01", spy, default, exactIdOnly: true).GetAwaiter().GetResult();
+                    T("package files: revision 0 reads Dolphin's file of the 6 characters and the code database, not the 3 character file",
+                        pfUrls.Count == 2 && pfUrls[0].EndsWith("/GALE01.ini") && pfUrls[1].EndsWith("txt=GALE01"), string.Join(" ", pfUrls));
+                    pfUrls.Clear();
+                    CheatCodes.DownloadAsync("GALE01", spy, default, exactIdOnly: true, revision: 2).GetAwaiter().GetResult();
+                    T("package files: a revision above 0 reads only Dolphin's file of that revision", pfUrls is [var r2] && r2.EndsWith("/GALE01r2.ini"), string.Join(" ", pfUrls));
+                    pfUrls.Clear();
+                    CheatCodes.DownloadAsync("GALE01", spy).GetAwaiter().GetResult();
+                    T("package files: the cheat codes window still reads the three lists", pfUrls.Count == 3 && pfUrls[0].EndsWith("/GAL.ini"), string.Join(" ", pfUrls));
+                }
+                var pkgDir = Path.Combine(tmp, "pkg-files");
+                PackageFiles.Write(pkgDir, PackageFiles.ForkFilesFor("GCCE01"));
+                T("package files: the files are written in their folders", File.Exists(Path.Combine(pkgDir, "codes", "GCCE01.gct")) && File.Exists(Path.Combine(pkgDir, "teconmoon", "GCC_.ini")));
+            }
             // --- the GameCube WUP autobooters (main.dol of a WUP) leave the video alone, see ../autobooter/README.md
             var bootHashes = new Dictionary<string, string>
             {

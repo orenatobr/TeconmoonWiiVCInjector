@@ -100,6 +100,25 @@ starts, also from a WUP, without rebuilding the WUP and without changing `nincfg
   first thing to read if Nintendont turns out to interfere with that plugin.
 - GameCube only. Release 1.2.14 did not apply the file at all (the loader read it after closing the card); 1.2.15 does. Not confirmed on a console yet.
 
+## Files inside the GameCube package
+
+A GameCube WUP carries its own Gecko and settings files, so the game needs nothing copied to the SD card. The build puts them next to `game.iso` in the virtual disc, in the same folders as on the card
+(`teconmoon/<id4>.ini`, `teconmoon/<id3>_.ini`, `codes/<id6>.gct`, `codes/<id6>.static.gct`), and the Teconmoon Nintendont (release 6.556 and later, SD Card menu) reads them from the disc at every start. The disc id
+comes from the header of the image, 6 characters (game id and maker code); an image without a maker code gets nothing. Which files go in (`Engine/PackageFiles.cs`):
+
+- **The game is on the fork's list** (`github.com/orenatobr/Nintendont`, folder `teconmoon/`: Baten Kaitos and Baten Kaitos Origins, Final Fantasy Crystal Chronicles, The Hobbit, Metal Gear Solid: The Twin Snakes, Metroid Prime, Wario World,
+  Star Fox Assault and Adventures, Skies of Arcadia Legends (NTSC-U), Phantasy Star Online, Sphinx, Evolution Worlds, Code: Veronica X, Geist, Super Mario Sunshine, Resident Evil 4, Beyond Good & Evil; `FORK-FILES.txt` has the exact list): every file the fork has for it, as it is. A snapshot of that folder
+  is in `Assets/nintendont-teconmoon/` (`teconmoon/`, `codes/`, and `FORK-FILES.txt` with the commit and the sha256 of each file); `nintendont-teconmoon/sync-card-files.sh` refreshes it from a checkout of the fork.
+  An ini that needs its static Gecko file (the heap fix of Crystal Chronicles) always goes with it.
+- **Any other game:** if a widescreen or 16:9 code is listed for its exact disc id (Dolphin's `GameSettings/<id6>.ini`, the Gecko code database), `codes/<id6>.gct` with those codes. Dolphin's 3 character file is not used,
+  because its codes are written for several regions, and a disc of a revision above 0 (byte 7 of its header) only takes Dolphin's `<id6>r<revision>.ini`, because the addresses move between revisions. Two codes that write to the same address are two versions of one fix, the first is kept; Action Replay codes with no Gecko equivalent are left out. Nothing is added when
+  no widescreen code is listed, when the lists cannot be reached (the build log says so and goes on), or when the game's settings say `Widescreen = False` (the fork's static fix files still go in).
+- Wii games are not covered by this: their cheats are written into `main.dol` (see "Cheat codes").
+
+On the console, a file on the card wins: the loader layers `/teconmoon/<id4>.ini` over the package's ini key by key, and a `/codes/<id6>.gct` on the card is used instead of the package's Gecko file. The package's
+codes files are copied to `/teconmoon/wup/` on the card at every start, so a rebuilt package never meets a stale copy. A package built before this release has no such files and behaves as before.
+The self-test `WIIVC_SELFTEST=1 WIIVC_PACKAGEFILES=1` builds the ISO with the real tools and reads the files back out of the virtual disc. Not tested on a console yet.
+
 ## GameCube WUP autobooter
 
 The `main.dol` of a GameCube WUP is FIX94's Nintendont autoboot forwarder. This app ships a patched copy of it (`autobooter/`) that keeps the picture off until the Nintendont loader runs, aimed at the green band with noise

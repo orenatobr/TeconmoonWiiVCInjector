@@ -240,15 +240,21 @@ public static partial class CheatCodes
     /// Downloads the cheats listed for a game: Dolphin's game settings (the 3 character file for all regions and the 6 character file) and the Gecko
     /// code database. A missing file is skipped; a source that cannot be reached is skipped too unless nothing at all could be read, then the error is thrown.
     /// </summary>
-    public static async Task<List<Cheat>> DownloadAsync(string id, HttpClient http, CancellationToken ct = default)
+    public static async Task<List<Cheat>> DownloadAsync(string id, HttpClient http, CancellationToken ct = default, bool exactIdOnly = false, int revision = 0)
     {
         var cheats = new List<Cheat>();
         Exception? failure = null;
         var reached = false;
-        foreach (var (url, parse) in new (string, Func<string, List<Cheat>>)[]
-        {
-            (GameSettingsBase + id[..3] + ".ini", ParseIni), (GameSettingsBase + id + ".ini", ParseIni), (CodesTxtBase + id, ParseCodesTxt),
-        })
+        // exactIdOnly leaves out Dolphin's 3 character file, whose codes are written for several regions: the build puts codes into a package
+        // without anyone looking at them, so it only takes the lists that name the disc's own id
+        // a disc of a revision above 0 has its own addresses: only Dolphin's file for that revision (<id6>r<revision>.ini) names them, the other lists are for revision 0
+        var sources = revision > 0
+            ? new (string, Func<string, List<Cheat>>)[] { (GameSettingsBase + id + "r" + revision + ".ini", ParseIni) }
+            : new (string, Func<string, List<Cheat>>)[]
+            {
+                (GameSettingsBase + id[..3] + ".ini", ParseIni), (GameSettingsBase + id + ".ini", ParseIni), (CodesTxtBase + id, ParseCodesTxt),
+            }.Where(u => !exactIdOnly || u.Item1 != GameSettingsBase + id[..3] + ".ini").ToArray();
+        foreach (var (url, parse) in sources)
         {
             try
             {
@@ -281,7 +287,7 @@ public static partial class CheatCodes
         return true;
     }
 
-    static bool IsWidescreen(Cheat c) => Regex.IsMatch(c.Name, "widescreen|16[:x]9|aspect ratio", RegexOptions.IgnoreCase);
+    internal static bool IsWidescreen(Cheat c) => Regex.IsMatch(c.Name, "widescreen|16[:x]9|aspect ratio", RegexOptions.IgnoreCase);
 
     /// <summary>Copies every .gct of <paramref name="library"/> to <c>codes/</c> on the card, except the games whose settings say Widescreen = False (those are removed from the card). Returns how many files; the ids left off are added to <paramref name="skipped"/>.</summary>
     public static int CopyLibraryTo(string drive, string? library = null, string? settingsLibrary = null, List<string>? skipped = null)

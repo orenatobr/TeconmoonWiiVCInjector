@@ -42,6 +42,10 @@ searches), the Gecko code handler is switched on. Any other start (a game file o
 (see "Cheat codes" in `../README.md`). Seen working on a console: with a `/codes/GEAP8P.gct` on the card, a Skies of Arcadia PAL WUP logged `Patch:Cheats on for a Wii U disc game, found /codes/GEAP8P.gct` and
 `Patch:Copied /codes/GEAP8P.gct to memory` in `ndebug.log`, and the Gecko code took effect.
 
+**Files inside the package (release 6.556 of the fork).** The loader of the fork reads `teconmoon/<id4>.ini`, `teconmoon/<id3>_.ini`, `codes/<id6>.gct` and `codes/<id6>.static.gct` from the virtual disc of a WUP, next to `game.iso`,
+so a game needs nothing copied to the card; a file on the card still wins (the ini key by key, a `/codes/<id6>.gct` as a whole). The app writes them into the package of each GameCube game (`../README.md`, "Files inside the GameCube package").
+The ready made files are a snapshot of the card files of the fork's release zip in `../TeconMoonWiiVCInjector/Assets/nintendont-teconmoon/` (`teconmoon/`, `codes/`, `FORK-FILES.txt`), refreshed by `sync-card-files.sh` after each release of the fork.
+
 The patch is `teconmoon.patch`, 236 added lines in 6 files, on top of upstream commit `7a183459939653cb7bcf59ab137c2758a9f9fae0`.
 `Assets/nintendont-teconmoon/icon.png` is the file from that same commit. `meta.xml` is the upstream one with the name, author and description changed so the Homebrew Channel shows this is the Teconmoon build (the version number is still upstream's 4.431).
 

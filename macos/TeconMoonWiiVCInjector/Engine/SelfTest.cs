@@ -7,7 +7,7 @@ namespace TeconMoonWiiVCInjector;
 internal static class SelfTest
 {
     static int _fail;
-    static void Check(string name, bool ok) { Console.WriteLine($"[{(ok ? "PASS" : "FAIL")}] {name}"); if (!ok) _fail++; }
+    static void Check(string name, bool ok, string? detail = null) { Console.WriteLine($"[{(ok ? "PASS" : "FAIL")}] {name}{(ok || detail == null ? "" : " (" + detail + ")")}"); if (!ok) _fail++; }
 
     static int Count(string xml) => System.Xml.Linq.XDocument.Parse(xml).Root!.Elements().Count();
 
@@ -58,10 +58,142 @@ internal static class SelfTest
             Media.WriteTga(Path.Combine(td, "bootTvTex.png"), Path.Combine(td, "bootDrcTex.tga"), 854, 480, 24);
             return 0;
         }
-        try { Units(); GcPrepare(); Builds(); }
+        // WIIVC_PACKAGEFILES=1 runs only the step that needs no keys and no network (the files a GameCube package carries)
+        if (Environment.GetEnvironmentVariable("WIIVC_PACKAGEFILES") == "1")
+        {
+            try { PackageFilesStep(); }
+            catch (Exception e) { Console.WriteLine("[FAIL] exception: " + e); _fail++; }
+            Console.WriteLine(_fail == 0 ? "ALL OK" : $"{_fail} FAILED");
+            return _fail == 0 ? 0 : 1;
+        }
+        try { Units(); GcPrepare(); PackageFilesStep(); Builds(); }
         catch (Exception e) { Console.WriteLine("[FAIL] exception: " + e); _fail++; }
         Console.WriteLine(_fail == 0 ? "ALL OK" : $"{_fail} FAILED");
         return _fail == 0 ? 0 : 1;
+    }
+
+    /// <summary>Answers every request with 404 and keeps the addresses asked for.</summary>
+    sealed class SpyHandler(List<string> urls) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            urls.Add(request.RequestUri!.AbsoluteUri);
+            return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.NotFound));
+        }
+    }
+
+    /// <summary>
+    /// The Gecko and settings files that go into a GameCube package: through the real GameCube build step (wit builds the ISO), then read back out of the
+    /// virtual disc the way the Nintendont loader finds them (<c>codes/&lt;id6&gt;.gct</c>, <c>teconmoon/&lt;id4&gt;.ini</c>).
+    /// </summary>
+    static void PackageFilesStep()
+    {
+        var tmp = Path.Combine(Path.GetTempPath(), "wiivc-pf-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(tmp);
+        var oldSettings = Environment.GetEnvironmentVariable("WIIVC_SETTINGS");
+        Environment.SetEnvironmentVariable("WIIVC_SETTINGS", Path.Combine(tmp, "appdata", "settings.json"));
+        var oldFetch = PackageFiles.Fetch;
+        try
+        {
+            var wit = Tools.Native("wit");
+            var log = new List<string>();
+            void L(string l) => log.Add(l);
+            BuildEngine.Log += L;
+            string Build(string id, byte revision = 0)
+            {
+                var game = Path.Combine(tmp, id + ".gcm");
+                var bytes = new byte[1 << 20]; Encoding.ASCII.GetBytes(id).CopyTo(bytes, 0); bytes[7] = revision;
+                File.WriteAllBytes(game, bytes);
+                var iso = BuildEngine.PrepareIso(new BuildOptions { System = "gcn", GamePath = game }, tmp, wit, (exe, args, cwd) => Tools.Run(exe, args, cwd, default), default);
+                var ex = Path.Combine(tmp, "ex-" + id + "-" + Guid.NewGuid().ToString("N")[..6]);
+                Tools.Run(wit, ["extract", iso, "--DEST", ex, "--psel", "data,-update", "-ovv"], null, default);
+                File.Delete(iso);
+                return Path.Combine(ex, "files");
+            }
+            static string Rel(string root, string f) => Path.GetRelativePath(root, f).Replace('\\', '/');
+            string[] Files(string root) => Directory.GetFiles(root, "*", SearchOption.AllDirectories).Select(f => Rel(root, f)).OrderBy(f => f, StringComparer.Ordinal).ToArray();
+            var fork = PackageFiles.ForkDir;
+            PackageFiles.Fetch = (_, _, _) => throw new InvalidOperationException("a game the fork has files for must not read the cheat lists");
+
+            // a game the fork ships files for: its ini, its family ini and both Gecko files, byte for byte, next to game.iso
+            var root = Build("GCCE01");
+            Check("package files: Crystal Chronicles carries the fork's ini, family ini, Gecko file and static Gecko file next to game.iso",
+                Files(root).SequenceEqual(["codes/GCCE01.gct", "codes/GCCE01.static.gct", "game.iso", "teconmoon/GCCE.ini", "teconmoon/GCC_.ini"]),
+                string.Join(", ", Files(root)));
+            Check("package files: the files in the package are the fork's own, byte for byte",
+                File.ReadAllBytes(Path.Combine(root, "codes", "GCCE01.static.gct")).SequenceEqual(File.ReadAllBytes(Path.Combine(fork, "codes", "GCCE01.static.gct")))
+                && File.ReadAllBytes(Path.Combine(root, "teconmoon", "GCCE.ini")).SequenceEqual(File.ReadAllBytes(Path.Combine(fork, "teconmoon", "GCCE.ini"))));
+
+            // the settings of the game say Widescreen = False: the widescreen file stays out, the fix (static) stays in
+            Directory.CreateDirectory(GameSettings.LibraryDir);
+            File.WriteAllText(GameSettings.PathFor("GCCE"), new GameSettings { Widescreen = false }.ToIni("GCCE01", "test"));
+            root = Build("GCCE01");
+            Check("package files: Widescreen = False keeps the widescreen Gecko file out and the fixing static file in",
+                !File.Exists(Path.Combine(root, "codes", "GCCE01.gct")) && File.Exists(Path.Combine(root, "codes", "GCCE01.static.gct")));
+            File.Delete(GameSettings.PathFor("GCCE"));
+
+            // a game the fork has nothing for: the widescreen codes listed for its own id, none of the other codes
+            var asked = new List<string>();
+            PackageFiles.Fetch = (id, rev, _) =>
+            {
+                asked.Add(id + "/" + rev);
+                return Task.FromResult(new List<Cheat>
+                {
+                    new() { Name = "60 FPS", Source = "Gecko", Lines = { (0x04001000u, 1u) } },
+                    new() { Name = "Widescreen (16:9)", Source = "Gecko", Lines = { (0x04002000u, 0x3F400000u) } },
+                    new() { Name = "Widescreen alternative", Source = "Gecko", Lines = { (0x04002000u, 0x3F800000u) } },
+                    new() { Name = "Widescreen HUD", Source = "Gecko", Lines = { (0x04003000u, 2u) } },
+                    new() { Name = "Widescreen from an Action Replay type", Source = "Action Replay", Lines = { (0x74004000u, 0u) }, Unusable = "no Gecko equivalent" },
+                });
+            };
+            root = Build("GALE01");
+            var made = Path.Combine(root, "codes", "GALE01.gct");
+            Check("package files: a game outside the fork's list gets one Gecko file with its widescreen codes, asked for by its own disc id",
+                asked is ["GALE01/0"] && Files(root).SequenceEqual(["codes/GALE01.gct", "game.iso"]) && File.Exists(made));
+            Check("package files: that Gecko file holds the widescreen code and its HUD fix, not the 60 FPS code, the duplicate of the same address or the unusable one",
+                File.Exists(made) && Convert.ToHexString(File.ReadAllBytes(made)) == Convert.ToHexString(CheatCodes.BuildGct([
+                    new Cheat { Name = "w", Lines = { (0x04002000u, 0x3F400000u) } }, new Cheat { Name = "h", Lines = { (0x04003000u, 2u) } }])));
+
+            // no widescreen code listed, or the lists cannot be read: no file, and the build goes on
+            // a disc of revision 2 asks for revision 2
+            asked.Clear();
+            Build("GALE01", 2);
+            Check("package files: the revision of the disc (byte 7 of the header) is what the lists are asked for", asked is ["GALE01/2"]);
+            // and the lists: revision 0 reads Dolphin's file of the id and the code database, a revision above 0 only Dolphin's file of that revision
+            var urls = new List<string>();
+            using var spy = new HttpClient(new SpyHandler(urls));
+            CheatCodes.DownloadAsync("GALE01", spy, default, exactIdOnly: true).GetAwaiter().GetResult();
+            Check("package files: revision 0, exact id: Dolphin's file of the 6 characters and the code database, not the 3 character file",
+                urls.Count == 2 && urls[0].EndsWith("/GALE01.ini") && urls[1].EndsWith("txt=GALE01"), string.Join(" ", urls));
+            urls.Clear();
+            CheatCodes.DownloadAsync("GALE01", spy, default, exactIdOnly: true, revision: 2).GetAwaiter().GetResult();
+            Check("package files: revision 2 reads only Dolphin's file of that revision", urls is [var r2] && r2.EndsWith("/GALE01r2.ini"), string.Join(" ", urls));
+            urls.Clear();
+            CheatCodes.DownloadAsync("GALE01", spy).GetAwaiter().GetResult();
+            Check("package files: the cheat window still reads all three lists", urls.Count == 3 && urls[0].EndsWith("/GAL.ini"), string.Join(" ", urls));
+            PackageFiles.Fetch = (_, _, _) => Task.FromResult(new List<Cheat> { new() { Name = "60 FPS", Source = "Gecko", Lines = { (0x04001000u, 1u) } } });
+            Check("package files: nothing listed for widescreen means no codes folder", Files(Build("GALE01")).SequenceEqual(["game.iso"]));
+            PackageFiles.Fetch = (_, _, _) => throw new HttpRequestException("offline");
+            log.Clear();
+            Check("package files: lists that cannot be read leave the package with game.iso only, and the log says why",
+                Files(Build("GALE01")).SequenceEqual(["game.iso"]) && log.Any(l => l.Contains("could not be read") && l.Contains("offline")));
+            Check("package files: a disc image with no maker code gets nothing added", Files(Build("GXYZ")).SequenceEqual(["game.iso"]));
+
+            // what the fork's inis point at has to be in the snapshot: an ini that needs its static Gecko file (the heap fix of Crystal Chronicles) never lands without it
+            var missing = new List<string>();
+            foreach (var ini in Directory.GetFiles(Path.Combine(fork, "teconmoon"), "*.ini"))
+                foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(File.ReadAllText(ini), @"/codes/([A-Z0-9]{6}(?:\.static)?\.gct)"))
+                    if (!File.Exists(Path.Combine(fork, "codes", m.Groups[1].Value))) missing.Add($"{Path.GetFileName(ini)} -> {m.Groups[1].Value}");
+            Check("package files: every Gecko file that an ini of the snapshot names is in the snapshot", missing.Count == 0, string.Join(", ", missing));
+            Check("package files: every Gecko file of the snapshot is found by its own disc id",
+                Directory.GetFiles(Path.Combine(fork, "codes"), "*.gct").All(f => PackageFiles.ForkFilesFor(Path.GetFileName(f)[..6]).Any(i => i.Path == "codes/" + Path.GetFileName(f))));
+            BuildEngine.Log -= L;
+        }
+        finally
+        {
+            PackageFiles.Fetch = oldFetch;
+            Environment.SetEnvironmentVariable("WIIVC_SETTINGS", oldSettings);
+            try { Directory.Delete(tmp, true); } catch { }
+        }
     }
 
     /// <summary>A CISO game goes through the real GameCube build step: it is unpacked to files/game.iso inside the ISO that wit builds.</summary>

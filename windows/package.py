@@ -170,7 +170,9 @@ def main() -> None:
         dest = out / EXE_NAME
         shutil.copy2(built, dest)
         digest = sha256(dest)
-        (out / (EXE_NAME + ".sha256")).write_text(f"{digest}  {EXE_NAME}\n")
+        # newline="\n": on Windows the default would write CRLF, and `shasum -c` / `sha256sum -c` would read the file name with a carriage return
+        with open(out / (EXE_NAME + ".sha256"), "w", newline="\n") as sidecar:
+            sidecar.write(f"{digest}  {EXE_NAME}\n")
         log(f"{dest} ({dest.stat().st_size / 1048576:.1f} MiB)\n    sha256 {digest}")
     finally:
         if args.keep_work:

@@ -783,12 +783,13 @@ E0000000 80008000 //end
             T("cheats: the database name wins, a mixed case header name is kept, an empty one falls back to the id",
                 CheatCodes.DisplayName("Skies of Arcadia Legends", "SKIES OF ARCADIA", "GEAP8P") == "Skies of Arcadia Legends" && CheatCodes.DisplayName("", "Wii Sports", "RSPE01") == "Wii Sports" && CheatCodes.DisplayName(null, "", "RSPE01") == "RSPE01");
             // --- the code handler tool (GeckoLoader): found by its files, run for real when it is installed (WIIVC_GECKOLOADER_DIR)
-            var glFake = Path.Combine(tmp, "gl-fake"); Directory.CreateDirectory(Path.Combine(glFake, "venv", "bin"));
+            var glFake = Path.Combine(tmp, "gl-fake"); var glPy = Platform.IsWindows ? Path.Combine("venv", "Scripts", "python.exe") : Path.Combine("venv", "bin", "python"); Directory.CreateDirectory(Path.Combine(glFake, Path.GetDirectoryName(glPy)!));
             T("code handler tool: not found without its script and its Python, found with both",
-                GeckoLoaderTool.Find(glFake) == null && Task.Run(() => { File.WriteAllText(Path.Combine(glFake, "GeckoLoader.py"), "x"); File.WriteAllText(Path.Combine(glFake, "venv", "bin", "python"), "x"); return GeckoLoaderTool.Find(glFake); }).GetAwaiter().GetResult() is { } found
-                && found.Script.EndsWith("GeckoLoader.py") && found.Python.EndsWith(Path.Combine("venv", "bin", "python")));
+                GeckoLoaderTool.Find(glFake) == null && Task.Run(() => { File.WriteAllText(Path.Combine(glFake, "GeckoLoader.py"), "x"); File.WriteAllText(Path.Combine(glFake, glPy), "x"); return GeckoLoaderTool.Find(glFake); }).GetAwaiter().GetResult() is { } found
+                && found.Script.EndsWith("GeckoLoader.py") && found.Python.EndsWith(glPy));
             T("code handler tool: the install script pins the release and installs what GeckoLoader imports",
-                GeckoLoaderTool.SetupScript.Contains("__TAG__") && GeckoLoaderTool.SetupScript.Contains("chardet PyQt5 beautifulsoup4") && GeckoLoaderTool.SetupScript.Contains("setuptools") && GeckoLoaderTool.Tag == "v7.1.1");
+                GeckoLoaderTool.SetupScript.Contains("__TAG__") && GeckoLoaderTool.SetupScript.Contains("chardet PyQt5 beautifulsoup4") && GeckoLoaderTool.SetupScript.Contains("setuptools") && GeckoLoaderTool.Tag == "v7.1.1"
+                && GeckoLoaderTool.SetupScript.Contains("__COMMIT__") && GeckoLoaderTool.SetupScriptWindows.Contains("__COMMIT__") && GeckoLoaderTool.SetupScriptWindows.Contains("__TAG__") && GeckoLoaderTool.Commit.Length == 40);
             if (GeckoLoaderTool.Find() == null) Console.WriteLine("SKIP code handler tool: GeckoLoader is not installed here, the real run is skipped");
             else
             {

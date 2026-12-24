@@ -217,6 +217,13 @@ public static class BuildEngine
         catch (IOException) { return new(); }
     }
 
+    /// <summary>
+    /// Games that freeze on the Wii U when the disc is rebuilt (trimmed): Super Paper Mario freezes after the save slot is chosen and
+    /// Pokemon Battle Revolution when the first battle starts. They need the full, untouched disc (UWUVCI compatibility list, and a
+    /// console test of this app's untrimmed builds).
+    /// </summary>
+    internal static bool NeedsFullDisc(string repoId) => repoId.StartsWith("R8P", StringComparison.Ordinal) || repoId.StartsWith("RPB", StringComparison.Ordinal);
+
     internal static string PrepareIso(BuildOptions o, string work, string wit, Action<string, IEnumerable<string>, string?> exec, CancellationToken ct)
     {
         var iso = Path.Combine(work, "game.iso");
@@ -225,6 +232,9 @@ public static class BuildEngine
             var game = o.GamePath;
             var cheats = SavedWiiCheats(game);
             var trimming = !(o.DisableTrimming && !o.ForceCC && cheats.Count == 0);
+            if (trimming && NeedsFullDisc(GameHeader.ParseFile(game).RepoId))
+                Emit("Warning: this game freezes on the Wii U when its disc is trimmed (Super Paper Mario after the save slot, Pokemon Battle Revolution when a battle starts). " +
+                     "Tick 'Don't trim game output' and leave out Force CC, saved cheats and the video mode patch for it.");
             // wit extract reads WBFS directly (the extracted tree is identical apart from the image-type line of setup.txt),
             // so the 6+ GB WBFS to ISO copy is only needed when the ISO itself is used without trimming.
             if (game.EndsWith(".wbfs", StringComparison.OrdinalIgnoreCase) && !trimming)

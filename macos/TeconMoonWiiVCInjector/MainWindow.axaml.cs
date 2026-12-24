@@ -123,6 +123,7 @@ public partial class MainWindow : Window
         SetPath(GameSourceDirectory, "Game file has not been specified", false);
         FlagGameSpecified = false;
         ResetGameInfo();
+        ReleaseAutoTrim();
     }
 
     void ResetGc2()
@@ -406,6 +407,38 @@ public partial class MainWindow : Window
             TitleIDLabel.Text = TitleIDText + " / " + TitleIDHex;
         }
         PackedTitleIDLine.Text = "00050002" + TitleIDHex;
+        await UntrimIfNeeded();
+    }
+
+    /// <summary>The box was ticked by this app (not by the user) for a game that needs the full disc.</summary>
+    bool trimTickedByApp, settingTrim;
+
+    /// <summary>Ticks "Don't trim game output" for a Wii game that freezes on the Wii U when trimmed, and puts it back for the next game.</summary>
+    async Task UntrimIfNeeded()
+    {
+        var needs = SystemType == "wii" && BuildEngine.NeedsFullDisc(CucholixRepoID);
+        settingTrim = true;
+        try
+        {
+            if (needs && DisableTrimming.IsEnabled && DisableTrimming.IsChecked != true)
+            {
+                DisableTrimming.IsChecked = true; trimTickedByApp = true;
+                await Dialogs.Info(this, "This game freezes on the Wii U when its disc is trimmed, so \"Don't trim game output\" was ticked for you. " +
+                    "The video mode and Wiimmfi patches need a rebuilt disc and are turned off while it is ticked.", "Disc is not trimmed");
+            }
+            else if (!needs) ReleaseAutoTrim();
+        }
+        finally { settingTrim = false; }
+    }
+
+    /// <summary>Unticks the box if this app ticked it (no game, a rejected file, another game or another system).</summary>
+    void ReleaseAutoTrim()
+    {
+        if (!trimTickedByApp) return;
+        var before = settingTrim;
+        settingTrim = true;
+        try { DisableTrimming.IsChecked = false; trimTickedByApp = false; }
+        finally { settingTrim = before; }
     }
 
     void CleanUp()
@@ -862,6 +895,7 @@ public partial class MainWindow : Window
     private void DisableTrimming_CheckedChanged(object? s, RoutedEventArgs e)
     {
         if (!_ready) return;
+        if (!settingTrim) trimTickedByApp = false;
         if (DisableTrimming.IsChecked == true || SystemType != "wii") { Off(WiiVMC); Off(Wiimmfi); }
         else { WiiVMC.IsEnabled = true; Wiimmfi.IsEnabled = true; }
     }

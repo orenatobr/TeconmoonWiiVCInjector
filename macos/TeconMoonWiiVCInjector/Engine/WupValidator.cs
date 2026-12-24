@@ -190,7 +190,9 @@ public static class WupValidator
                 h0[b] = SHA1.HashData(data);
             });
         }
-        var h1 = Level(h0); var h2 = Level(h1); var h3calc = Level(h2);
+        // the packer adds one all-zero group to the H1 level when the block count is a multiple of 16 (a full 4.7 GB
+        // Wii disc has 48272 blocks), and to no other level
+        var h1 = Level(h0, h0.Length % 16 == 0); var h2 = Level(h1); var h3calc = Level(h2);
         byte[] Group(byte[][] src, int start)
         {
             var g = new byte[320];
@@ -213,10 +215,12 @@ public static class WupValidator
     }
 
     /// <summary>Hashes each group of 16 hashes (zero padded) into one hash of the next level of the tree.</summary>
-    internal static byte[][] Level(byte[][] input)
+    /// <param name="input">The hashes of the level below.</param>
+    /// <param name="extraZeroGroup">Add one more, all-zero group (the packer does this at the H1 level for a multiple of 16 blocks).</param>
+    internal static byte[][] Level(byte[][] input, bool extraZeroGroup = false)
     {
-        // ceil(n / 16): a count that is a multiple of 16 must not get an extra, all-zero group
-        var o = new byte[(input.Length + 15) / 16][];
+        // ceil(n / 16): the H2 and H3 levels must not get an extra, all-zero group (Super Mario Galaxy 2, 1344 H1 hashes)
+        var o = new byte[(input.Length + 15) / 16 + (extraZeroGroup ? 1 : 0)][];
         for (int j = 0; j < o.Length; j++)
         {
             var grp = new byte[320];

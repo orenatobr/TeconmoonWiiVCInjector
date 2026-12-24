@@ -9,24 +9,23 @@ namespace TeconMoonWiiVCInjector;
 internal static class NkitTool
 {
     public const string Version = "3.2.2";
-    const string AssetName = "NKit_macOS-AppleSilicon_CLI_" + Version + ".zip";
-    const string AssetUrl = "https://github.com/Nanook/NKit/releases/download/v" + Version + "/" + AssetName;
+    static string AssetName => Platform.IsWindows ? "NKit_win-x64_CLI_" + Version + ".zip" : "NKit_macOS-AppleSilicon_CLI_" + Version + ".zip";
+    static string AssetUrl => "https://github.com/Nanook/NKit/releases/download/v" + Version + "/" + AssetName;
     /// <summary>SHA-256 of the release zip, as GitHub lists it for the asset.</summary>
-    const string AssetSha256 = "9722b4cf9e876488e167f69f6af606453709b425d1ac27090ba26285cbff6eb9";
+    static string AssetSha256 => Platform.IsWindows ? "0b04a03dcf5cc03cddfa815770ecc7285ba65fa36c519db029cab8582114e6f5" : "9722b4cf9e876488e167f69f6af606453709b425d1ac27090ba26285cbff6eb9";
     /// <summary>What is kept from the zip: the CLI and its portable config. The DataStore tool (nkds) is not needed.</summary>
-    static readonly string[] Wanted = ["nkit", "nkit.yaml", "ConfigInfo.txt"];
+    static string[] Wanted => [Platform.Exe("nkit"), "nkit.yaml", "ConfigInfo.txt"];
 
     static readonly HttpClient Http = new() { Timeout = TimeSpan.FromMinutes(10) };
 
-    static string InstallDir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
-        "Library", "Caches", "TeconMoonWiiVCInjector", "tools", "nkit-" + Version);
+    static string InstallDir => Path.Combine(Platform.CacheDir, "tools", "nkit-" + Version);
 
     /// <summary>Path of the tool when it is already available. <c>WIIVC_NKIT</c> points at a different executable (tests, manual installs).</summary>
     public static string? Find()
     {
         var env = Environment.GetEnvironmentVariable("WIIVC_NKIT");
         if (!string.IsNullOrEmpty(env)) return File.Exists(env) ? env : throw new FileNotFoundException("WIIVC_NKIT does not point to a file: " + env);
-        var exe = Path.Combine(InstallDir, "nkit");
+        var exe = Path.Combine(InstallDir, Platform.Exe("nkit"));
         return File.Exists(exe) && File.Exists(Path.Combine(InstallDir, ".verified")) ? exe : null;
     }
 
@@ -55,8 +54,9 @@ internal static class NkitTool
     /// <param name="zip">The downloaded release zip.</param>
     /// <param name="dest">Install folder. It is replaced.</param>
     /// <exception cref="InvalidDataException">The zip does not match the pinned SHA-256, or has no <c>nkit</c> executable.</exception>
-    internal static void Install(string zip, string dest, string expectedSha256 = AssetSha256)
+    internal static void Install(string zip, string dest, string? expectedSha256 = null)
     {
+        expectedSha256 ??= AssetSha256;
         string actual;
         using (var f = File.OpenRead(zip)) actual = Convert.ToHexString(SHA256.HashData(f));
         if (!actual.Equals(expectedSha256, StringComparison.OrdinalIgnoreCase))
@@ -69,12 +69,15 @@ internal static class NkitTool
             using (var za = ZipFile.OpenRead(zip))
                 foreach (var e in za.Entries.Where(e => Wanted.Contains(e.FullName)))
                     e.ExtractToFile(Path.Combine(tmp, e.FullName), true);
-            var exe = Path.Combine(tmp, "nkit");
+            var exe = Path.Combine(tmp, Platform.Exe("nkit"));
             if (!File.Exists(exe)) throw new InvalidDataException("The NKit zip has no 'nkit' executable.");
-            File.SetUnixFileMode(exe, (UnixFileMode)0b111_101_101);
+            Platform.MakeExecutable(exe);
             // an arm64 binary needs a signature to run; the release is not guaranteed to carry one
-            try { Tools.Run("codesign", ["--force", "-s", "-", exe], null, default); }
-            catch (Exception ex) { BuildEngine.Emit("codesign skipped: " + ex.Message); }
+            if (!Platform.IsWindows)
+            {
+                try { Tools.Run("codesign", ["--force", "-s", "-", exe], null, default); }
+                catch (Exception ex) { BuildEngine.Emit("codesign skipped: " + ex.Message); }
+            }
             File.WriteAllText(Path.Combine(tmp, ".verified"), actual);
             if (Directory.Exists(dest)) Directory.Delete(dest, true);
             Directory.CreateDirectory(Path.GetDirectoryName(dest)!);

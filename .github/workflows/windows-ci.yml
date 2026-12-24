@@ -1,0 +1,150 @@
+name: windows-ci
+
+# Builds the Windows exe with windows/package.py and tests the exe itself on a Windows runner: the UI self-test, the engine self-test
+# (real wit, nfs2iso2nfs, Java and NUSPacker builds a package that the validator then checks) and the two install scripts.
+# Started by hand with a release tag, it also attaches the exe and its .sha256 to that release.
+
+on:
+  pull_request:
+    paths:
+      - "macos/**"
+      - "windows/**"
+      - "install.sh"
+      - "install.ps1"
+      - "TeconMoon's WiiVC Injector/Resources/TOOLDIR.zip"
+      - ".github/workflows/windows-ci.yml"
+  push:
+    branches: [main]
+    paths:
+      - "macos/**"
+      - "windows/**"
+      - "install.sh"
+      - "install.ps1"
+      - "TeconMoon's WiiVC Injector/Resources/TOOLDIR.zip"
+      - ".github/workflows/windows-ci.yml"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to attach the exe to, for example v1.11.0 (empty: only build and test)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  windows-exe:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    env:
+      DIST: ${{ github.workspace }}\dist
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Build the exe
+        shell: bash
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          version="${TAG#v}"
+          python windows/package.py --out "$DIST" ${version:+--version "$version"}
+      - name: UI self-test of the exe
+        shell: pwsh
+        run: |
+          $exe = Join-Path $env:DIST 'TeconMoonWiiVCInjector-windows-x64.exe'
+          $env:WIIVC_UITEST = '1'
+          $out = Join-Path $env:RUNNER_TEMP 'ui.out'; $err = Join-Path $env:RUNNER_TEMP 'ui.err'
+          $p = Start-Process -FilePath $exe -PassThru -Wait -RedirectStandardOutput $out -RedirectStandardError $err
+          Get-Content $out | Select-Object -Last 40
+          Get-Content $err -ErrorAction SilentlyContinue | Select-Object -Last 20
+          Get-Content $out | Where-Object { $_ -match '^FAIL' }
+          if ($p.ExitCode -ne 0 -or -not (Select-String -Path $out -SimpleMatch 'ALL PASS' -Quiet)) { throw "UI self-test failed (exit code $($p.ExitCode))" }
+      - name: Engine self-test of the exe (real tools)
+        shell: pwsh
+        run: |
+          $exe = Join-Path $env:DIST 'TeconMoonWiiVCInjector-windows-x64.exe'
+          $env:WIIVC_SELFTEST = '1'
+          $out = Join-Path $env:RUNNER_TEMP 'engine.out'; $err = Join-Path $env:RUNNER_TEMP 'engine.err'
+          $p = Start-Process -FilePath $exe -PassThru -Wait -RedirectStandardOutput $out -RedirectStandardError $err
+          Get-Content $out | Select-Object -Last 60
+          Get-Content $err -ErrorAction SilentlyContinue | Select-Object -Last 30
+          Get-Content $out | Where-Object { $_ -match '^\[FAIL\]' }
+          if ($p.ExitCode -ne 0 -or -not (Select-String -Path $out -SimpleMatch 'ALL OK' -Quiet)) { throw "Engine self-test failed (exit code $($p.ExitCode))" }
+      - name: Install scripts (install.ps1 and install.sh against a local copy of the release)
+        shell: pwsh
+        run: |
+          $server = Start-Process python -ArgumentList '-m', 'http.server', '8765', '--bind', '127.0.0.1', '--directory', $env:DIST -PassThru -WindowStyle Hidden
+          try {
+              Start-Sleep -Seconds 3
+              $want = ((Get-Content (Join-Path $env:DIST 'TeconMoonWiiVCInjector-windows-x64.exe.sha256') -TotalCount 1) -split '\s+')[0]
+              $env:WIIVC_RELEASE_URL = 'http://127.0.0.1:8765'
+
+              # PowerShell installer, with the Start Menu shortcut
+              $env:WIIVC_INSTALL_DIR = Join-Path $env:RUNNER_TEMP 'inst-ps1'
+              & ./install.ps1
+              $installed = Join-Path $env:WIIVC_INSTALL_DIR 'TeconMoonWiiVCInjector.exe'
+              if ((Get-FileHash -Algorithm SHA256 $installed).Hash -ne $want) { throw 'install.ps1 installed a different file' }
+              $lnk = Join-Path ([Environment]::GetFolderPath('Programs')) 'TeconMoonWiiVCInjector.lnk'
+              if (-not (Test-Path $lnk)) { throw 'install.ps1 made no Start Menu shortcut' }
+              $target = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk).TargetPath
+              if ($target -ne $installed) { throw "the shortcut points to $target, not $installed" }
+              Remove-Item $lnk
+
+              # bash installer (Git Bash), which finds out by itself that this is Windows
+              $env:WIIVC_INSTALL_DIR = Join-Path $env:RUNNER_TEMP 'inst-sh'
+              bash ./install.sh
+              if ($LASTEXITCODE -ne 0) { throw 'install.sh failed' }
+              $installed = Join-Path $env:WIIVC_INSTALL_DIR 'TeconMoonWiiVCInjector.exe'
+              if ((Get-FileHash -Algorithm SHA256 $installed).Hash -ne $want) { throw 'install.sh installed a different file' }
+              if (-not (Test-Path $lnk)) { throw 'install.sh made no Start Menu shortcut' }
+
+              # a wrong checksum must stop both
+              $bad = Join-Path $env:RUNNER_TEMP 'bad'; New-Item -ItemType Directory $bad | Out-Null
+              Copy-Item (Join-Path $env:DIST 'TeconMoonWiiVCInjector-windows-x64.exe') $bad
+              Set-Content (Join-Path $bad 'TeconMoonWiiVCInjector-windows-x64.exe.sha256') ('0' * 64 + '  x')
+              $bad_server = Start-Process python -ArgumentList '-m', 'http.server', '8766', '--bind', '127.0.0.1', '--directory', $bad -PassThru -WindowStyle Hidden
+              try {
+                  Start-Sleep -Seconds 3
+                  $env:WIIVC_RELEASE_URL = 'http://127.0.0.1:8766'
+                  $env:WIIVC_INSTALL_DIR = Join-Path $env:RUNNER_TEMP 'inst-bad'
+                  $failed = $false
+                  try { & ./install.ps1 } catch { $failed = $true }
+                  if (-not $failed) { throw 'install.ps1 accepted a wrong checksum' }
+                  bash ./install.sh
+                  if ($LASTEXITCODE -eq 0) { throw 'install.sh accepted a wrong checksum' }
+              } finally { Stop-Process -Id $bad_server.Id -Force -ErrorAction SilentlyContinue }
+          } finally { Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue }
+          # the last bash run failed on purpose (wrong checksum); the step must not end with its exit code
+          $global:LASTEXITCODE = 0
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-exe
+          path: |
+            ${{ env.DIST }}\TeconMoonWiiVCInjector-windows-x64.exe
+            ${{ env.DIST }}\TeconMoonWiiVCInjector-windows-x64.exe.sha256
+
+  # Only a hand started run with a tag gets to write to a release, and only to attach the exe this run built from the commit the tag points to.
+  release:
+    needs: windows-exe
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.tag != '' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-exe
+          path: dist
+      - name: Attach the exe to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "the tag must look like v1.2.3"; exit 1; }
+          tag_sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)
+          [ "$tag_sha" = "$GITHUB_SHA" ] || { echo "$TAG is at $tag_sha but this run built $GITHUB_SHA: start the workflow on the commit of the tag"; exit 1; }
+          gh release upload "$TAG" dist/TeconMoonWiiVCInjector-windows-x64.exe dist/TeconMoonWiiVCInjector-windows-x64.exe.sha256 --clobber --repo "$GITHUB_REPOSITORY"

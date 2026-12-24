@@ -66,7 +66,13 @@ internal static class SelfTest
             Console.WriteLine(_fail == 0 ? "ALL OK" : $"{_fail} FAILED");
             return _fail == 0 ? 0 : 1;
         }
-        try { Units(); GcPrepare(); PackageFilesStep(); Builds(); }
+        try
+        {
+            Units(); GcPrepare(); PackageFilesStep(); ToolchainStep();
+            // the builds need the Nintendo base files, downloaded with the user's own keys: without them there is nothing to build from
+            if (Environment.GetEnvironmentVariable("WIIVC_COMMON_KEY") is { Length: > 0 } || BaseFiles.AllPresent()) Builds();
+            else Console.WriteLine("SKIP builds: the base files are not downloaded and WIIVC_COMMON_KEY and WIIVC_TITLE_KEY are not set");
+        }
         catch (Exception e) { Console.WriteLine("[FAIL] exception: " + e); _fail++; }
         Console.WriteLine(_fail == 0 ? "ALL OK" : $"{_fail} FAILED");
         return _fail == 0 ? 0 : 1;
@@ -197,6 +203,70 @@ internal static class SelfTest
     }
 
     /// <summary>A CISO game goes through the real GameCube build step: it is unpacked to files/game.iso inside the ISO that wit builds.</summary>
+    /// <summary>
+    /// The whole tool chain on synthetic input, with no Nintendo files and no keys: wit builds a Wii disc, nfs2iso2nfs turns it into the NFS payload,
+    /// NUSPacker (on the bundled Java runtime) packs placeholder files around it, and the validator checks the package.
+    /// </summary>
+    static void ToolchainStep()
+    {
+        var tmp = Path.Combine(Path.GetTempPath(), "wiivc-tc-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(tmp);
+        try
+        {
+            var wit = Tools.Native("wit");
+            Tools.Run(Tools.Java(), ["-version"], null, default);
+            Check("toolchain: the bundled Java runtime starts", true);
+
+            var baseDir = Path.Combine(tmp, "WIIBASE");
+            Tools.CopyDir(Path.Combine(Tools.Root, "BASE"), baseDir);
+            File.Copy(Path.Combine(Tools.Root, "DOL", "nintendont_default_autobooter.dol"), Path.Combine(baseDir, "sys", "main.dol"), true);
+            Directory.CreateDirectory(Path.Combine(baseDir, "files"));
+            var iso = Path.Combine(tmp, "test.iso");
+            Tools.Run(wit, ["copy", baseDir, iso, "--links", "--iso", "--id", "R8PP01"], null, default);
+            Check("toolchain: wit builds a Wii disc with the id asked for", Metadata.ReadGameId(iso).StartsWith("R8PP", StringComparison.Ordinal));
+
+            // the folder NUSPacker packs, the way BuildEngine lays it out
+            var build = Path.Combine(tmp, "BUILDDIR");
+            foreach (var d in new[] { "code", "content", "meta" }) Directory.CreateDirectory(Path.Combine(build, d));
+            var htk = System.Security.Cryptography.RandomNumberGenerator.GetBytes(16);
+            File.WriteAllBytes(Path.Combine(build, "code", "htk.bin"), htk);
+            File.WriteAllBytes(Path.Combine(build, "code", "fw.img"), new byte[0x1000]);   // nfs2iso2nfs wants to find it (it patches it for some options)
+            var nfs = Tools.NfsCommand();
+            var wiiKeyFile = Path.Combine(build, "content", "wii_common_key.bin");
+            File.WriteAllBytes(wiiKeyFile, BuildEngine.WiiCommonKey);
+            try { Tools.Run(nfs[0], [.. nfs.Skip(1), .. Metadata.NfsArgs("wii", iso, "", false, true)], Path.Combine(build, "content"), default); }
+            finally { File.Delete(wiiKeyFile); }
+            var nfsFile = Path.Combine(build, "content", "hif_000000.nfs");
+            var head = new byte[0x210];
+            using (var fs = File.OpenRead(nfsFile)) fs.ReadExactly(head);
+            var first = System.Security.Cryptography.Aes.Create();
+            first.Key = htk;
+            var disc = Encoding.ASCII.GetString(first.DecryptCbc(head.AsSpan(0x200, 16), new byte[16], System.Security.Cryptography.PaddingMode.None), 0, 6);
+            Check("toolchain: nfs2iso2nfs writes the NFS payload of that disc (EGGS header, disc id under htk.bin)", Encoding.ASCII.GetString(head, 0, 4) == "EGGS" && disc == "R8PP01", disc);
+
+            // placeholders for what the Nintendo base files and the image step would put there, so that the package is complete
+            var ids = Metadata.Ids("R8PP", "wii");
+            File.WriteAllText(Path.Combine(build, "code", "app.xml"), Metadata.AppXml(ids));
+            File.WriteAllText(Path.Combine(build, "code", "cos.xml"), "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<app type=\"complex\" access=\"777\"><version type=\"unsignedInt\" length=\"4\">1</version></app>");
+            File.WriteAllText(Path.Combine(build, "meta", "meta.xml"), Metadata.MetaXml(ids, "Toolchain", null, "1"));
+            foreach (var f in new[] { "code/fw.tmd", "code/rvlt.tik", "code/rvlt.tmd", "code/frisbiiU.rpx", "code/nn_hai_user.rpl", "meta/iconTex.tga", "meta/bootTvTex.tga", "meta/bootDrcTex.tga" })
+                File.WriteAllBytes(Path.Combine(build, f), new byte[512]);
+            var outDir = Path.Combine(tmp, "pkg"); Directory.CreateDirectory(outDir);
+            var commonKey = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(16));
+            Tools.Run(Tools.Java(), ["-jar", Tools.Jar("NUSPacker"), "-in", "BUILDDIR", "-out", outDir, "-encryptKeyWith", commonKey], tmp, default);
+            Check("toolchain: NUSPacker writes title.tmd, title.tik and title.cert", new[] { "title.tmd", "title.tik", "title.cert" }.All(f => File.Exists(Path.Combine(outDir, f))));
+            if (File.Exists(Path.Combine(outDir, "title.tmd")))
+            {
+                var rep = WupValidator.Validate(outDir, commonKey);
+                // the TGA files are placeholders, everything else (TMD, ticket, content hashes, FST, XML, NFS header) is real
+                var bad = rep.Errors.Where(er => !er.Contains(".tga")).ToList();
+                foreach (var er in bad) Console.WriteLine("    validator: " + er);
+                Check("toolchain: the package passes the WUP validator", bad.Count == 0);
+                Check("toolchain: the TMD carries the title id of the disc", Convert.ToHexString(File.ReadAllBytes(Path.Combine(outDir, "title.tmd")).AsSpan(0x18C, 8)) == ids.Packed);
+            }
+        }
+        finally { try { Directory.Delete(tmp, true); } catch { } }
+    }
+
     static void GcPrepare()
     {
         var tmp = Path.Combine(Path.GetTempPath(), "wiivc-gc-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(tmp);

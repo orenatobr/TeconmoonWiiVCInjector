@@ -19,12 +19,10 @@ public sealed class AppSettings
     /// <summary>settings.json location; WIIVC_SETTINGS overrides it (used by the self-test).</summary>
     public static string FilePath =>
         Environment.GetEnvironmentVariable("WIIVC_SETTINGS") is { Length: > 0 } p ? p :
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
-                     "Library", "Application Support", "TeconMoonWiiVCInjector", "settings.json");
+        Path.Combine(Platform.DataDir(), "settings.json");
 
     /// <summary>Where releases before the rename to TeconMoonWiiVCInjector kept settings.json; read once when the new file does not exist yet, so the keys survive.</summary>
-    static string LegacyFilePath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
-                     "Library", "Application Support", "WiiVCInjector", "settings.json");
+    static string LegacyFilePath => Path.Combine(Platform.DataDir("WiiVCInjector"), "settings.json");
 
     public static AppSettings Load()
     {

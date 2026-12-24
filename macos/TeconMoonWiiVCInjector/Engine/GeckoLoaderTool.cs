@@ -10,6 +10,9 @@ internal static class GeckoLoaderTool
     /// <summary>The GeckoLoader release the install script checks out.</summary>
     public const string Tag = "v7.1.1";
 
+    /// <summary>The commit of that tag. The install scripts stop unless the checkout is exactly this one, also when the folder was there before.</summary>
+    public const string Commit = "3ce917b1101fdc76d93ae1817315a018bea02508";
+
     /// <summary>Where the tool lives: <c>tools/GeckoLoader</c> next to settings.json, or the folder in WIIVC_GECKOLOADER_DIR (tests).</summary>
     public static string Dir =>
         Environment.GetEnvironmentVariable("WIIVC_GECKOLOADER_DIR") is { Length: > 0 } d ? d : Path.Combine(Path.GetDirectoryName(AppSettings.FilePath)!, "tools", "GeckoLoader");
@@ -19,7 +22,7 @@ internal static class GeckoLoaderTool
     {
         dir ??= Dir;
         var script = Path.Combine(dir, "GeckoLoader.py");
-        var python = Path.Combine(dir, "venv", "bin", "python");
+        var python = Platform.IsWindows ? Path.Combine(dir, "venv", "Scripts", "python.exe") : Path.Combine(dir, "venv", "bin", "python");
         return File.Exists(script) && File.Exists(python) ? (python, script) : null;
     }
 
@@ -60,6 +63,7 @@ internal static class GeckoLoaderTool
           git clone -q --depth 1 --branch __TAG__ https://github.com/JoshuaMKW/GeckoLoader "$DIR"
         fi
         echo "Creating its Python environment (this downloads PyQt5, about 60 MB)..."
+        [ "$(git -C "$DIR" rev-parse HEAD)" = "__COMMIT__" ] || { echo "GeckoLoader in $DIR is not the expected commit (__COMMIT__). Delete that folder and try again."; exit 1; }
         python3 -m venv "$DIR/venv"
         # setuptools brings the distutils module that Python 3.12 and later no longer have, which GeckoLoader imports
         "$DIR/venv/bin/pip" install -q --disable-pip-version-check setuptools chardet PyQt5 beautifulsoup4
@@ -67,15 +71,43 @@ internal static class GeckoLoaderTool
         echo "GeckoLoader is installed in $DIR"
         """;
 
+    /// <summary>The same install for Windows, a PowerShell script: Git for Windows and Python 3 are needed.</summary>
+    public const string SetupScriptWindows = """
+        $ErrorActionPreference = 'Stop'
+        $dir = $args[0]
+        if (-not (Get-Command git -ErrorAction SilentlyContinue)) { Write-Output 'git is needed and was not found. Install Git for Windows (git-scm.com) and try again.'; exit 1 }
+        $py = $null
+        foreach ($c in @('py', 'python', 'python3')) { if (Get-Command $c -ErrorAction SilentlyContinue) { $py = $c; break } }
+        if (-not $py) { Write-Output 'Python 3 is needed and was not found. Install it from python.org and try again.'; exit 1 }
+        $pyArgs = @(); if ($py -eq 'py') { $pyArgs = @('-3') }
+        New-Item -ItemType Directory -Force -Path (Split-Path -Parent $dir) | Out-Null
+        if (-not (Test-Path (Join-Path $dir '.git'))) {
+          Write-Output 'Downloading GeckoLoader __TAG__...'
+          git clone -q --depth 1 --branch __TAG__ https://github.com/JoshuaMKW/GeckoLoader $dir
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+        }
+        if ((git -C $dir rev-parse HEAD) -ne '__COMMIT__') { Write-Output "GeckoLoader in $dir is not the expected commit (__COMMIT__). Delete that folder and try again."; exit 1 }
+        Write-Output 'Creating its Python environment (this downloads PyQt5, about 60 MB)...'
+        & $py @pyArgs -m venv (Join-Path $dir 'venv')
+        if ($LASTEXITCODE -ne 0) { exit 1 }
+        $venvPy = Join-Path $dir 'venv\Scripts\python.exe'
+        & $venvPy -m pip install -q --disable-pip-version-check setuptools chardet PyQt5 beautifulsoup4
+        if ($LASTEXITCODE -ne 0) { exit 1 }
+        & $venvPy (Join-Path $dir 'GeckoLoader.py') --help | Out-Null
+        if ($LASTEXITCODE -ne 0) { exit 1 }
+        Write-Output "GeckoLoader is installed in $dir"
+        """;
+
     /// <summary>Runs the install script. Returns the last lines of its output and whether it worked.</summary>
     public static async Task<(bool Ok, string Output)> InstallAsync(string? dir = null)
     {
         dir ??= Dir;
-        var script = Path.Combine(Path.GetTempPath(), "wiivc-geckoloader-setup-" + Guid.NewGuid().ToString("N") + ".sh");
-        await File.WriteAllTextAsync(script, SetupScript.Replace("__TAG__", Tag));
+        var script = Path.Combine(Path.GetTempPath(), "wiivc-geckoloader-setup-" + Guid.NewGuid().ToString("N") + (Platform.IsWindows ? ".ps1" : ".sh"));
+        await File.WriteAllTextAsync(script, (Platform.IsWindows ? SetupScriptWindows : SetupScript).Replace("__TAG__", Tag).Replace("__COMMIT__", Commit));
         try
         {
-            var psi = new System.Diagnostics.ProcessStartInfo("/bin/bash") { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, CreateNoWindow = true };
+            var psi = new System.Diagnostics.ProcessStartInfo(Platform.IsWindows ? Platform.PowerShell : "/bin/bash") { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, CreateNoWindow = true };
+            if (Platform.IsWindows) { psi.ArgumentList.Add("-NoProfile"); psi.ArgumentList.Add("-ExecutionPolicy"); psi.ArgumentList.Add("Bypass"); psi.ArgumentList.Add("-File"); }
             psi.ArgumentList.Add(script);
             psi.ArgumentList.Add(dir);
             using var p = System.Diagnostics.Process.Start(psi)!;

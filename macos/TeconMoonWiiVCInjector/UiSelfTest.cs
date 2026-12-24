@@ -508,52 +508,56 @@ E0000000 80008000 //end
             T("prepare: a file that is not CISO, RVZ or NKit is copied as before", File.ReadAllBytes(copiedJunk).SequenceEqual(File.ReadAllBytes(junkPath)));
 
             // --- RVZ and NKit go through the NKit tool; a stand-in script checks our side of the call
-            var fakeDir = Path.Combine(tmp, "fake-nkit");
-            Directory.CreateDirectory(fakeDir);
-            var fakeNkit = Path.Combine(fakeDir, "nkit");
-            File.WriteAllText(fakeNkit, "#!/bin/bash\n" +
-                "echo \"$@\" > \"$(dirname \"$0\")/args.txt\"\n" +
-                "while [ $# -gt 0 ]; do case \"$1\" in --output) out=\"$2\";; esac; shift; done\n" +
-                "if [ -f \"$(dirname \"$0\")/fail\" ]; then echo 'ERROR: boom' >&2; exit 3; fi\n" +
-                "if [ ! -f \"$(dirname \"$0\")/nothing\" ]; then printf 'FAKEISO' > \"$out/Some Game.iso\"; fi\n" +
-                "echo done\n");
-            File.SetUnixFileMode(fakeNkit, (UnixFileMode)0b111_101_101);
-            Environment.SetEnvironmentVariable("WIIVC_NKIT", fakeNkit);
-            try
+            // (a bash script, so only where bash runs it: the same code path is used on Windows, where the real tool is exercised by the engine self-test)
+            if (!Platform.IsWindows)
             {
-                foreach (var (label, src) in new[] { ("rvz", rvzPath), ("nkit.iso", nkitIso) })
+                var fakeDir = Path.Combine(tmp, "fake-nkit");
+                Directory.CreateDirectory(fakeDir);
+                var fakeNkit = Path.Combine(fakeDir, "nkit");
+                File.WriteAllText(fakeNkit, "#!/bin/bash\n" +
+                    "echo \"$@\" > \"$(dirname \"$0\")/args.txt\"\n" +
+                    "while [ $# -gt 0 ]; do case \"$1\" in --output) out=\"$2\";; esac; shift; done\n" +
+                    "if [ -f \"$(dirname \"$0\")/fail\" ]; then echo 'ERROR: boom' >&2; exit 3; fi\n" +
+                    "if [ ! -f \"$(dirname \"$0\")/nothing\" ]; then printf 'FAKEISO' > \"$out/Some Game.iso\"; fi\n" +
+                    "echo done\n");
+                Platform.MakeExecutable(fakeNkit);
+                Environment.SetEnvironmentVariable("WIIVC_NKIT", fakeNkit);
+                try
                 {
-                    var expanded = Path.Combine(tmp, "nkit-" + label + ".iso");
-                    GcImage.PrepareIso(src, expanded, null, default);
-                    T($"nkit tool: {label} becomes the ISO the tool wrote", File.ReadAllText(expanded) == "FAKEISO");
-                    var called = File.ReadAllText(Path.Combine(fakeDir, "args.txt"));
-                    T($"nkit tool: {label} is expanded with the right arguments",
-                        called.StartsWith("expand ") && called.Contains(src) && called.Contains("--output ") && called.Contains("--temp ") && called.Contains("--config "), called.Trim());
+                    foreach (var (label, src) in new[] { ("rvz", rvzPath), ("nkit.iso", nkitIso) })
+                    {
+                        var expanded = Path.Combine(tmp, "nkit-" + label + ".iso");
+                        GcImage.PrepareIso(src, expanded, null, default);
+                        T($"nkit tool: {label} becomes the ISO the tool wrote", File.ReadAllText(expanded) == "FAKEISO");
+                        var called = File.ReadAllText(Path.Combine(fakeDir, "args.txt"));
+                        T($"nkit tool: {label} is expanded with the right arguments",
+                            called.StartsWith("expand ") && called.Contains(src) && called.Contains("--output ") && called.Contains("--temp ") && called.Contains("--config "), called.Trim());
+                    }
+                    File.WriteAllText(Path.Combine(fakeDir, "nothing"), "");
+                    T("nkit tool: no ISO written is an error", Throws<InvalidOperationException>(() => GcImage.PrepareIso(rvzPath, Path.Combine(tmp, "n1.iso"), null, default)));
+                    File.Delete(Path.Combine(fakeDir, "nothing"));
+                    File.WriteAllText(Path.Combine(fakeDir, "fail"), "");
+                    T("nkit tool: a failing tool is an error", Throws<InvalidOperationException>(() => GcImage.PrepareIso(rvzPath, Path.Combine(tmp, "n2.iso"), null, default)));
+                    T("nkit tool: a failed run leaves no output", !File.Exists(Path.Combine(tmp, "n2.iso")));
+                    File.Delete(Path.Combine(fakeDir, "fail"));
                 }
-                File.WriteAllText(Path.Combine(fakeDir, "nothing"), "");
-                T("nkit tool: no ISO written is an error", Throws<InvalidOperationException>(() => GcImage.PrepareIso(rvzPath, Path.Combine(tmp, "n1.iso"), null, default)));
-                File.Delete(Path.Combine(fakeDir, "nothing"));
-                File.WriteAllText(Path.Combine(fakeDir, "fail"), "");
-                T("nkit tool: a failing tool is an error", Throws<InvalidOperationException>(() => GcImage.PrepareIso(rvzPath, Path.Combine(tmp, "n2.iso"), null, default)));
-                T("nkit tool: a failed run leaves no output", !File.Exists(Path.Combine(tmp, "n2.iso")));
-                File.Delete(Path.Combine(fakeDir, "fail"));
+                finally { Environment.SetEnvironmentVariable("WIIVC_NKIT", null); }
             }
-            finally { Environment.SetEnvironmentVariable("WIIVC_NKIT", null); }
 
             var zipSrc = Path.Combine(tmp, "nkit-zip-src");
             Directory.CreateDirectory(zipSrc);
-            File.WriteAllText(Path.Combine(zipSrc, "nkit"), "not a real binary");
+            File.WriteAllText(Path.Combine(zipSrc, Platform.Exe("nkit")), "not a real binary");
             File.WriteAllText(Path.Combine(zipSrc, "nkit.yaml"), "task:");
-            File.WriteAllText(Path.Combine(zipSrc, "nkds"), "should not be installed");
+            File.WriteAllText(Path.Combine(zipSrc, Platform.Exe("nkds")), "should not be installed");
             var fakeZip = Path.Combine(tmp, "nkit.zip");
             System.IO.Compression.ZipFile.CreateFromDirectory(zipSrc, fakeZip);
             var zipHash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(fakeZip)));
             var installDir = Path.Combine(tmp, "nkit-installed");
             T("nkit install: a zip with the wrong hash is refused", Throws<InvalidDataException>(() => NkitTool.Install(fakeZip, installDir, new string('0', 64))) && !Directory.Exists(installDir));
             NkitTool.Install(fakeZip, installDir, zipHash);
-            T("nkit install: the executable and config are installed", File.Exists(Path.Combine(installDir, "nkit")) && File.Exists(Path.Combine(installDir, "nkit.yaml")));
-            T("nkit install: only what is needed is unpacked", !File.Exists(Path.Combine(installDir, "nkds")));
-            T("nkit install: the executable is marked executable", (File.GetUnixFileMode(Path.Combine(installDir, "nkit")) & UnixFileMode.UserExecute) != 0);
+            T("nkit install: the executable and config are installed", File.Exists(Path.Combine(installDir, Platform.Exe("nkit"))) && File.Exists(Path.Combine(installDir, "nkit.yaml")));
+            T("nkit install: only what is needed is unpacked", !File.Exists(Path.Combine(installDir, Platform.Exe("nkds"))));
+            T("nkit install: the executable is marked executable", OperatingSystem.IsWindows() || (File.GetUnixFileMode(Path.Combine(installDir, "nkit")) & UnixFileMode.UserExecute) != 0);
             T("nkit install: the verified hash is recorded", File.ReadAllText(Path.Combine(installDir, ".verified")) == zipHash);
 
             // --- Teconmoon Nintendont build (the default, upstream is opt-in)
@@ -779,12 +783,13 @@ E0000000 80008000 //end
             T("cheats: the database name wins, a mixed case header name is kept, an empty one falls back to the id",
                 CheatCodes.DisplayName("Skies of Arcadia Legends", "SKIES OF ARCADIA", "GEAP8P") == "Skies of Arcadia Legends" && CheatCodes.DisplayName("", "Wii Sports", "RSPE01") == "Wii Sports" && CheatCodes.DisplayName(null, "", "RSPE01") == "RSPE01");
             // --- the code handler tool (GeckoLoader): found by its files, run for real when it is installed (WIIVC_GECKOLOADER_DIR)
-            var glFake = Path.Combine(tmp, "gl-fake"); Directory.CreateDirectory(Path.Combine(glFake, "venv", "bin"));
+            var glFake = Path.Combine(tmp, "gl-fake"); var glPy = Platform.IsWindows ? Path.Combine("venv", "Scripts", "python.exe") : Path.Combine("venv", "bin", "python"); Directory.CreateDirectory(Path.Combine(glFake, Path.GetDirectoryName(glPy)!));
             T("code handler tool: not found without its script and its Python, found with both",
-                GeckoLoaderTool.Find(glFake) == null && Task.Run(() => { File.WriteAllText(Path.Combine(glFake, "GeckoLoader.py"), "x"); File.WriteAllText(Path.Combine(glFake, "venv", "bin", "python"), "x"); return GeckoLoaderTool.Find(glFake); }).GetAwaiter().GetResult() is { } found
-                && found.Script.EndsWith("GeckoLoader.py") && found.Python.EndsWith(Path.Combine("venv", "bin", "python")));
+                GeckoLoaderTool.Find(glFake) == null && Task.Run(() => { File.WriteAllText(Path.Combine(glFake, "GeckoLoader.py"), "x"); File.WriteAllText(Path.Combine(glFake, glPy), "x"); return GeckoLoaderTool.Find(glFake); }).GetAwaiter().GetResult() is { } found
+                && found.Script.EndsWith("GeckoLoader.py") && found.Python.EndsWith(glPy));
             T("code handler tool: the install script pins the release and installs what GeckoLoader imports",
-                GeckoLoaderTool.SetupScript.Contains("__TAG__") && GeckoLoaderTool.SetupScript.Contains("chardet PyQt5 beautifulsoup4") && GeckoLoaderTool.SetupScript.Contains("setuptools") && GeckoLoaderTool.Tag == "v7.1.1");
+                GeckoLoaderTool.SetupScript.Contains("__TAG__") && GeckoLoaderTool.SetupScript.Contains("chardet PyQt5 beautifulsoup4") && GeckoLoaderTool.SetupScript.Contains("setuptools") && GeckoLoaderTool.Tag == "v7.1.1"
+                && GeckoLoaderTool.SetupScript.Contains("__COMMIT__") && GeckoLoaderTool.SetupScriptWindows.Contains("__COMMIT__") && GeckoLoaderTool.SetupScriptWindows.Contains("__TAG__") && GeckoLoaderTool.Commit.Length == 40);
             if (GeckoLoaderTool.Find() == null) Console.WriteLine("SKIP code handler tool: GeckoLoader is not installed here, the real run is skipped");
             else
             {

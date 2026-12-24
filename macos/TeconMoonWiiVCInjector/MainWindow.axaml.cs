@@ -161,11 +161,7 @@ public partial class MainWindow : Window
         return r.Select(f => f.TryGetLocalPath()).OfType<string>().ToList();
     }
 
-    internal static void Open(string urlOrPath)
-    {
-        try { Process.Start(new ProcessStartInfo("open") { ArgumentList = { urlOrPath }, UseShellExecute = false }); }
-        catch { }
-    }
+    internal static void Open(string urlOrPath) => Platform.Open(urlOrPath);
 
     // ---------------------------------------------------------------- closing
 
@@ -717,7 +713,7 @@ public partial class MainWindow : Window
         {
             try
             {
-                _afplay = Process.Start(new ProcessStartInfo("afplay") { ArgumentList = { BootSoundPath }, UseShellExecute = false });
+                _afplay = Platform.StartSound(BootSoundPath);
                 if (_afplay != null) await _afplay.WaitForExitAsync();
             }
             catch { break; }

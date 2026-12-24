@@ -14,8 +14,9 @@ internal static class Tools
         {
             var env = Environment.GetEnvironmentVariable("WIIVC_TOOLS");
             if (!string.IsNullOrEmpty(env)) return env;
-            // Inside the .app the managed code lives in Contents/Resources/app, tools in Contents/Resources/tools.
-            foreach (var rel in new[] { Path.Combine("..", "tools"), Path.Combine("..", "Resources", "tools") })
+            // Inside the .app the managed code lives in Contents/Resources/app, tools in Contents/Resources/tools. The Windows exe carries its tools
+            // as bundled content, which it unpacks next to itself (AppContext.BaseDirectory is that folder).
+            foreach (var rel in new[] { Path.Combine("..", "tools"), Path.Combine("..", "Resources", "tools"), "tools" })
             {
                 var cand = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, rel));
                 if (Directory.Exists(Path.Combine(cand, "bin"))) return cand;
@@ -24,14 +25,14 @@ internal static class Tools
         }
     }
 
-    static string CacheRoot => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Library", "Caches", "TeconMoonWiiVCInjector");
+    static string CacheRoot => Platform.CacheDir;
 
     /// <summary>Native tool from tools/bin. The dev fallback lives on exFAT where binaries get SIGKILLed, so copy and ad-hoc sign.</summary>
     public static string Native(string name)
     {
-        var src = Path.Combine(Root, "bin", name);
+        var src = Path.Combine(Root, "bin", Platform.Exe(name));
         if (!File.Exists(src)) throw new FileNotFoundException($"tool '{name}' not found in {Path.Combine(Root, "bin")}");
-        if (Root != DevTools) return src;
+        if (Platform.IsWindows || Root != DevTools) return src;
         var fi = new FileInfo(src);
         var dst = Path.Combine(CacheRoot, "bin", $"{fi.Length}-{new DateTimeOffset(fi.LastWriteTimeUtc).ToUnixTimeSeconds()}", name);
         if (!File.Exists(dst))
@@ -39,7 +40,7 @@ internal static class Tools
             Directory.CreateDirectory(Path.GetDirectoryName(dst)!);
             var tmp = dst + ".tmp";
             File.Copy(src, tmp, true);
-            File.SetUnixFileMode(tmp, (UnixFileMode)0b111_101_101);
+            Platform.MakeExecutable(tmp);
             Run("codesign", ["--force", "-s", "-", tmp], null, default);
             File.Move(tmp, dst, true);
         }
@@ -48,7 +49,7 @@ internal static class Tools
 
     public static string Java()
     {
-        foreach (var c in new[] { Path.Combine(Root, "jre", "bin", "java"), "/opt/homebrew/opt/openjdk@17/bin/java", "/opt/homebrew/opt/openjdk/bin/java" })
+        foreach (var c in new[] { Path.Combine(Root, "jre", "bin", Platform.Exe("java")), "/opt/homebrew/opt/openjdk@17/bin/java", "/opt/homebrew/opt/openjdk/bin/java" })
             if (File.Exists(c)) return c;
         return "java";
     }
@@ -65,7 +66,7 @@ internal static class Tools
         var dll = Path.Combine(Root, "nfs", "nfs2iso2nfs.dll");
         if (File.Exists(dll))
             return [File.Exists("/opt/homebrew/bin/dotnet") ? "/opt/homebrew/bin/dotnet" : "dotnet", dll];
-        var exe = Path.Combine(Root, "nfs", "nfs2iso2nfs");
+        var exe = Path.Combine(Root, "nfs", Platform.Exe("nfs2iso2nfs"));
         return File.Exists(exe) ? [exe] : throw new FileNotFoundException("nfs2iso2nfs not found in " + Path.Combine(Root, "nfs"));
     }
 
@@ -76,6 +77,8 @@ internal static class Tools
             RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true,
             UseShellExecute = false, CreateNoWindow = true,
         };
+        // wit is a Cygwin program: without this it prints a warning for every Windows style path
+        if (Platform.IsWindows) psi.Environment["CYGWIN"] = "nodosfilewarning";
         if (cwd != null) psi.WorkingDirectory = cwd;
         foreach (var a in args) psi.ArgumentList.Add(a);
         var tail = new Queue<string>();

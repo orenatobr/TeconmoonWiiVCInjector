@@ -8,6 +8,10 @@
     <AssemblyName>TeconMoonWiiVCInjector</AssemblyName>
     <ApplicationIcon />
   </PropertyGroup>
+  <PropertyGroup Condition="'$(RuntimeIdentifier)' == 'win-x64'">
+    <!-- the Windows exe: the icon of the original app -->
+    <ApplicationIcon>../../TeconMoon's WiiVC Injector/WiiU.ico</ApplicationIcon>
+  </PropertyGroup>
   <ItemGroup>
     <EmbeddedResource Include="../../TeconMoon's WiiVC Injector/Resources/wiitdb.txt" LogicalName="wiitdb.txt" />
   </ItemGroup>
@@ -21,6 +25,11 @@
     <None Include="Assets/autobooter/*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <!-- The fw.img patch that makes a Wii U Pro Controller a Classic Controller in Wii games. See ../procon/README.md. -->
     <None Include="Assets/procon/*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The tools of the Windows exe (wit, nfs2iso2nfs, the Java runtime and the rest), staged by windows/package.py: -p:WiiVCWindowsTools=<folder>.
+         Published as content, so that a single-file publish bundles them (see windows/README.md). -->
+    <None Include="$(WiiVCWindowsTools)/**" Condition="'$(WiiVCWindowsTools)' != ''" Link="tools/%(RecursiveDir)%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Avalonia" Version="12.0.4" />

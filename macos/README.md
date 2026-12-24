@@ -175,6 +175,11 @@ With "Disable trimming" on, a game that has saved codes is still extracted so th
 synthetic DOL that carries GeckoLoader's hook pattern (the real tool, `WIIVC_GECKOLOADER_DIR` points the tests at it). **Neither has run on a real Wii game on a console.**
 - Not tried on a console.
 
+Super Paper Mario (`R8P*`) and Pokemon Battle Revolution (`RPB*`) freeze on the Wii U when the disc is trimmed (Super Paper Mario after the save slot is chosen, Pokemon Battle Revolution when the first battle starts).
+The app ticks "Don't trim game output" for them when the game is loaded, and the build log warns if the disc is still going to be rebuilt (saved codes, Force CC or the box unticked). An untrimmed disc is 4.2 GB
+in the package and the validator accepts it: the packer adds one all-zero group to the H1 hash level when the block count is a multiple of 16 (a full Wii disc has 48272 blocks), and the validator now expects it.
+Both games ran on a real Wii U (EUR console, EUR discs, untrimmed). The USA discs untrimmed were not tried on a console, so the region was not ruled out as a second cause.
+
 ## Checks
 
 - `WIIVC_SNAPSHOT=out.png [WIIVC_TAB=n] dotnet bin/Release/net10.0/TeconMoonWiiVCInjector.dll` renders a tab to a PNG and exits.

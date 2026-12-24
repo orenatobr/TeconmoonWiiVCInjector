@@ -237,6 +237,29 @@ E0000000 80008000 //end
             w.WiiRetail.IsChecked = true;
             T("wii again: Pro Controller mode back to automatic", w.GatherOptions("/tmp/out").ProController == ProControllerMode.Auto);
             w.LoadGameFile(wiiPath).GetAwaiter().GetResult();
+            T("wii: a normal game keeps the disc trimmed by default", w.DisableTrimming.IsChecked != true && !w.GatherOptions("/tmp/out").DisableTrimming);
+
+            // games that freeze on the Wii U when trimmed get "Don't trim game output" ticked, and the next game gets it back
+            foreach (var (id, name) in new[] { ("R8PE01", "Super Paper Mario"), ("R8PP01", "Super Paper Mario"), ("RPBE01", "Pokemon Battle Revolution"), ("RPBP01", "Pokemon Battle Revolution") })
+            {
+                var full = Path.Combine(tmp, id + ".iso");
+                File.WriteAllBytes(full, Iso(id, name, GameHeader.WiiType));
+                w.LoadGameFile(full).GetAwaiter().GetResult();
+                T($"wii {id}: the disc is not trimmed", w.DisableTrimming.IsChecked == true && w.GatherOptions("/tmp/out").DisableTrimming && !w.Wiimmfi.IsEnabled);
+                w.LoadGameFile(wiiPath).GetAwaiter().GetResult();
+                T($"wii after {id}: the box is put back", w.DisableTrimming.IsChecked != true && w.Wiimmfi.IsEnabled);
+            }
+            w.DisableTrimming.IsChecked = true;
+            w.LoadGameFile(wiiPath).GetAwaiter().GetResult();
+            T("wii: a box ticked by the user stays ticked for the next game", w.DisableTrimming.IsChecked == true);
+            w.DisableTrimming.IsChecked = false;
+            // a rejected file (a GameCube image in Wii mode) after a game that needed the full disc puts the box back too
+            var spmPath = Path.Combine(tmp, "R8PE01.iso");
+            var gcPath = Path.Combine(tmp, "gc-in-wii.iso");
+            File.WriteAllBytes(gcPath, Iso("GALE01", "Gc", GameHeader.GcType));
+            w.LoadGameFile(spmPath).GetAwaiter().GetResult();
+            w.LoadGameFile(gcPath).GetAwaiter().GetResult();
+            T("wii: a rejected file after Super Paper Mario puts the box back", w.DisableTrimming.IsChecked != true && !w.FlagGameSpecified);
 
             w.GCRetail.IsChecked = true;
             w.LoadGameFile(wiiPath).GetAwaiter().GetResult();

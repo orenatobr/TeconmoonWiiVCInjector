@@ -118,6 +118,8 @@ jobs:
                   if ($LASTEXITCODE -eq 0) { throw 'install.sh accepted a wrong checksum' }
               } finally { Stop-Process -Id $bad_server.Id -Force -ErrorAction SilentlyContinue }
           } finally { Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue }
+          # the last bash run failed on purpose (wrong checksum); the step must not end with its exit code
+          $global:LASTEXITCODE = 0
       - uses: actions/upload-artifact@v4
         with:
           name: windows-exe

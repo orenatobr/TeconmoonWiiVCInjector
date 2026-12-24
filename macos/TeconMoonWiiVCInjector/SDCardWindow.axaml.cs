@@ -39,13 +39,13 @@ public partial class SDCardWindow : Window
 
     static Task Info(Window w, string text, string title) => Dialogs.Info(w, text, title);
 
-    // ---- drives (mounted volumes instead of removable drive letters)
+    // ---- drives (the mounted volumes on macOS, the removable drive letters on Windows)
     void SpecifyDrive()
     {
         if (DriveBox.SelectedItem is ComboBoxItem { Content: string name })
         {
-            _selectedDrive = "/Volumes/" + name[..name.LastIndexOf(" (", StringComparison.Ordinal)] + "/";
-            _driveSpecified = true;
+            _selectedDrive = Platform.Volumes().FirstOrDefault(v => v.Label == name).Root ?? "";
+            _driveSpecified = _selectedDrive.Length > 0;
         }
         else { _selectedDrive = ""; _driveSpecified = false; }
     }
@@ -53,9 +53,8 @@ public partial class SDCardWindow : Window
     void ReloadDriveList()
     {
         DriveBox.Items.Clear();
-        if (!Directory.Exists("/Volumes")) return;
-        foreach (var d in new DirectoryInfo("/Volumes").GetDirectories().Where(d => d.LinkTarget == null))
-            DriveBox.Items.Add(new ComboBoxItem { Content = d.Name + " (" + d.FullName + ")" });
+        foreach (var v in Platform.Volumes())
+            DriveBox.Items.Add(new ComboBoxItem { Content = v.Label });
         if (DriveBox.Items.Count > 0) DriveBox.SelectedIndex = 0;
     }
 
@@ -353,9 +352,6 @@ public partial class SDCardWindow : Window
         await Info(this, "Config generation complete.", "Information");
     }
 
-    // The original opened guiformat.exe (Windows only); Disk Utility is the macOS equivalent.
-    private void Format_LinkClicked(object? s, RoutedEventArgs e)
-    {
-        try { Process.Start(new ProcessStartInfo("open") { ArgumentList = { "-a", "Disk Utility" }, UseShellExecute = false }); } catch { }
-    }
+    // The original opened guiformat.exe; this opens Disk Utility on macOS and Disk Management on Windows.
+    private void Format_LinkClicked(object? s, RoutedEventArgs e) => Platform.OpenDiskTool();
 }

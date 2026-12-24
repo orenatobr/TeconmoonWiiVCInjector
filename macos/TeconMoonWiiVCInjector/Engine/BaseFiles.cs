@@ -36,7 +36,7 @@ public static class BaseFiles
         {
             var env = Environment.GetEnvironmentVariable("WIIVC_DOWNLOADS");
             return !string.IsNullOrEmpty(env) ? env
-                : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Library", "Caches", "TeconMoonWiiVCInjector", "downloads");
+                : Path.Combine(Platform.CacheDir, "downloads");
         }
     }
 
@@ -67,7 +67,7 @@ public static class BaseFiles
         {
             var cfg = Path.Combine(work, "config");
             File.WriteAllText(cfg, $"{Cdn}\n{commonKey}\n");
-            File.SetUnixFileMode(cfg, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+            Platform.OwnerOnly(cfg);
             File.Copy(Tools.Jar("JNUSTool"), Path.Combine(work, "JNUSTool.jar"));
             for (var i = 0; i < missing.Count; i++)
             {

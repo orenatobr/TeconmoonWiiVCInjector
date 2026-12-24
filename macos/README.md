@@ -22,7 +22,7 @@ on each pull request that touches `macos/`. The release zip is built locally wit
 
 The simplest way, which avoids the Gatekeeper block below (`curl` does not set the quarantine flag):
 
-    curl -fsSL https://raw.githubusercontent.com/orenatobr/TeconmoonWiiVCInjector/main/macos/install.sh | bash
+    curl -fsSL https://raw.githubusercontent.com/orenatobr/TeconmoonWiiVCInjector/main/install.sh | bash
 
 It downloads the latest release and installs it in `/Applications`.
 

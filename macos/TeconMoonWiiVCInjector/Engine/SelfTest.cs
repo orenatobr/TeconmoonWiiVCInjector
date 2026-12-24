@@ -228,6 +228,9 @@ internal static class SelfTest
     {
         var w = Metadata.Ids("RSPE", "wii");
         Check("wup hash tree level count is ceil(n/16)", new[] { 0, 1, 15, 16, 17, 1344 }.Select(n => WupValidator.Level(new byte[n][].Select(_ => new byte[20]).ToArray()).Length).SequenceEqual(new[] { 0, 1, 1, 1, 2, 84 }));
+        Check("wup hash tree H1 level gets one extra zero group for a multiple of 16 blocks (48272 blocks, a full Wii disc)",
+            new[] { 16, 17, 48272 }.Select(n => WupValidator.Level(new byte[n][].Select(_ => new byte[20]).ToArray(), true).Length).SequenceEqual(new[] { 2, 3, 3018 })
+            && WupValidator.Level(new byte[16][].Select(_ => new byte[20]).ToArray(), true)[1].SequenceEqual(System.Security.Cryptography.SHA1.HashData(new byte[320])));
         Check("wii ids", w.Hex == "52535045" && w.Text == "RSPE" && w.Packed == "0005000252535045");
         var d = Metadata.Ids("HAXX", "dol");
         Check("dol ids", d.Text == "BOOT" && d.Packed == "0005000248415858");

@@ -36,12 +36,12 @@ jobs:
   windows-exe:
     runs-on: windows-latest
     timeout-minutes: 90
-    permissions:
-      contents: write
     env:
       DIST: ${{ github.workspace }}\dist
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
@@ -124,11 +124,25 @@ jobs:
           path: |
             ${{ env.DIST }}\TeconMoonWiiVCInjector-windows-x64.exe
             ${{ env.DIST }}\TeconMoonWiiVCInjector-windows-x64.exe.sha256
+
+  # Only a hand started run with a tag gets to write to a release, and only to attach the exe this run built from the commit the tag points to.
+  release:
+    needs: windows-exe
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.tag != '' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-exe
+          path: dist
       - name: Attach the exe to the release
-        if: ${{ inputs.tag != '' }}
-        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag }}
         run: |
-          gh release upload "$TAG" "$DIST/TeconMoonWiiVCInjector-windows-x64.exe" "$DIST/TeconMoonWiiVCInjector-windows-x64.exe.sha256" --clobber --repo "$GITHUB_REPOSITORY"
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "the tag must look like v1.2.3"; exit 1; }
+          tag_sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)
+          [ "$tag_sha" = "$GITHUB_SHA" ] || { echo "$TAG is at $tag_sha but this run built $GITHUB_SHA: start the workflow on the commit of the tag"; exit 1; }
+          gh release upload "$TAG" dist/TeconMoonWiiVCInjector-windows-x64.exe dist/TeconMoonWiiVCInjector-windows-x64.exe.sha256 --clobber --repo "$GITHUB_REPOSITORY"

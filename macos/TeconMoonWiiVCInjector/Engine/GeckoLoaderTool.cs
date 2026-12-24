@@ -10,6 +10,9 @@ internal static class GeckoLoaderTool
     /// <summary>The GeckoLoader release the install script checks out.</summary>
     public const string Tag = "v7.1.1";
 
+    /// <summary>The commit of that tag. The install scripts stop unless the checkout is exactly this one, also when the folder was there before.</summary>
+    public const string Commit = "3ce917b1101fdc76d93ae1817315a018bea02508";
+
     /// <summary>Where the tool lives: <c>tools/GeckoLoader</c> next to settings.json, or the folder in WIIVC_GECKOLOADER_DIR (tests).</summary>
     public static string Dir =>
         Environment.GetEnvironmentVariable("WIIVC_GECKOLOADER_DIR") is { Length: > 0 } d ? d : Path.Combine(Path.GetDirectoryName(AppSettings.FilePath)!, "tools", "GeckoLoader");
@@ -60,6 +63,7 @@ internal static class GeckoLoaderTool
           git clone -q --depth 1 --branch __TAG__ https://github.com/JoshuaMKW/GeckoLoader "$DIR"
         fi
         echo "Creating its Python environment (this downloads PyQt5, about 60 MB)..."
+        [ "$(git -C "$DIR" rev-parse HEAD)" = "__COMMIT__" ] || { echo "GeckoLoader in $DIR is not the expected commit (__COMMIT__). Delete that folder and try again."; exit 1; }
         python3 -m venv "$DIR/venv"
         # setuptools brings the distutils module that Python 3.12 and later no longer have, which GeckoLoader imports
         "$DIR/venv/bin/pip" install -q --disable-pip-version-check setuptools chardet PyQt5 beautifulsoup4
@@ -82,6 +86,7 @@ internal static class GeckoLoaderTool
           git clone -q --depth 1 --branch __TAG__ https://github.com/JoshuaMKW/GeckoLoader $dir
           if ($LASTEXITCODE -ne 0) { exit 1 }
         }
+        if ((git -C $dir rev-parse HEAD) -ne '__COMMIT__') { Write-Output "GeckoLoader in $dir is not the expected commit (__COMMIT__). Delete that folder and try again."; exit 1 }
         Write-Output 'Creating its Python environment (this downloads PyQt5, about 60 MB)...'
         & $py @pyArgs -m venv (Join-Path $dir 'venv')
         if ($LASTEXITCODE -ne 0) { exit 1 }
@@ -98,10 +103,10 @@ internal static class GeckoLoaderTool
     {
         dir ??= Dir;
         var script = Path.Combine(Path.GetTempPath(), "wiivc-geckoloader-setup-" + Guid.NewGuid().ToString("N") + (Platform.IsWindows ? ".ps1" : ".sh"));
-        await File.WriteAllTextAsync(script, (Platform.IsWindows ? SetupScriptWindows : SetupScript).Replace("__TAG__", Tag));
+        await File.WriteAllTextAsync(script, (Platform.IsWindows ? SetupScriptWindows : SetupScript).Replace("__TAG__", Tag).Replace("__COMMIT__", Commit));
         try
         {
-            var psi = new System.Diagnostics.ProcessStartInfo(Platform.IsWindows ? "powershell.exe" : "/bin/bash") { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, CreateNoWindow = true };
+            var psi = new System.Diagnostics.ProcessStartInfo(Platform.IsWindows ? Platform.PowerShell : "/bin/bash") { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, CreateNoWindow = true };
             if (Platform.IsWindows) { psi.ArgumentList.Add("-NoProfile"); psi.ArgumentList.Add("-ExecutionPolicy"); psi.ArgumentList.Add("Bypass"); psi.ArgumentList.Add("-File"); }
             psi.ArgumentList.Add(script);
             psi.ArgumentList.Add(dir);

@@ -45,13 +45,21 @@ internal static class Platform
         catch { }
     }
 
+    /// <summary>Windows PowerShell by its full path, so a program of that name in the current folder is never started instead.</summary>
+    public static string PowerShell => Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe");
+
     /// <summary>Plays a WAV file in a separate process (afplay on macOS, the .NET SoundPlayer through PowerShell on Windows). The caller waits for it or kills it.</summary>
     public static Process? StartSound(string wavPath)
     {
-        var psi = IsWindows
-            ? new ProcessStartInfo("powershell.exe") { UseShellExecute = false, CreateNoWindow = true, ArgumentList = { "-NoProfile", "-NonInteractive", "-Command",
-                "(New-Object System.Media.SoundPlayer '" + wavPath.Replace("'", "''") + "').PlaySync()" } }
-            : new ProcessStartInfo("afplay") { ArgumentList = { wavPath }, UseShellExecute = false };
+        ProcessStartInfo psi;
+        if (IsWindows)
+        {
+            // the path goes in an environment variable, never into the script text, so no character of a file name can end the string
+            psi = new ProcessStartInfo(PowerShell) { UseShellExecute = false, CreateNoWindow = true,
+                ArgumentList = { "-NoProfile", "-NonInteractive", "-Command", "(New-Object System.Media.SoundPlayer $env:WIIVC_WAV).PlaySync()" } };
+            psi.Environment["WIIVC_WAV"] = wavPath;
+        }
+        else psi = new ProcessStartInfo("afplay") { ArgumentList = { wavPath }, UseShellExecute = false };
         return Process.Start(psi);
     }
 

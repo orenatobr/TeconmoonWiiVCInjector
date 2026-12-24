@@ -1,12 +1,12 @@
 #!/bin/bash
 # Builds dist/TeconMoonWiiVCInjector.app (arm64, self-contained, ad-hoc signed), a zip and its .sha256 sidecar.
 # Upload both files to the release: install.sh downloads the .sha256 too and stops with a 404 if it is missing.
-# Env: VERSION (default 1.0.0), TOOLS_SRC (dir with bin jar BASE DOL share; default: the local
+# Env: VERSION (default: the VERSION file at the root of the repository), TOOLS_SRC (dir with bin jar BASE DOL share; default: the local
 # tcmoon-mac/tools), JDK_HOME (default openjdk@17 from Homebrew). nfs2iso2nfs is downloaded and built here.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-VERSION="${VERSION:-1.0.0}"
+VERSION="${VERSION:-$(cat "$ROOT/VERSION" 2>/dev/null || echo 1.0.0)}"
 TOOLS_SRC="${TOOLS_SRC:-/Volumes/Renato/Wii U/tcmoon-mac/tools}"
 JDK_HOME="${JDK_HOME:-$(/usr/libexec/java_home -v 17 2>/dev/null || echo /opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home)}"
 DIST="$ROOT/dist"

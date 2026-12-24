@@ -40,6 +40,9 @@ public static class BaseFiles
         }
     }
 
+    /// <summary>True when every base file is already in the downloads folder with the right MD5 (nothing to download, no keys needed).</summary>
+    public static bool AllPresent() => Files.All(f => Ok(LocalPath(DownloadsDir, f), f.Md5));
+
     static string Folder(string title) => title == RhfId ? Rhf : title;
     static string LocalPath(string dest, (string Title, bool Keyed, string Rel, string Md5) f) =>
         Path.Combine(dest, Folder(f.Title), f.Rel.TrimStart('/').TrimEnd('*').Replace('/', Path.DirectorySeparatorChar));

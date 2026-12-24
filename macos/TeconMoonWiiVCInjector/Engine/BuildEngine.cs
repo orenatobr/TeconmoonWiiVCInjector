@@ -171,7 +171,7 @@ public static class BuildEngine
     }
 
     /// <summary>Retail Wii common key (public). Checked by decrypting the first block of a disc partition: it starts with the game id.</summary>
-    static readonly byte[] WiiCommonKey = Convert.FromHexString("EBE42A225E8593E448D9C5457381AAF7");
+    internal static readonly byte[] WiiCommonKey = Convert.FromHexString("EBE42A225E8593E448D9C5457381AAF7");
 
     /// <summary>
     /// Puts the saved cheats into the game's main.dol. A cheat that is not a plain memory write (assembly, conditional, pointer) needs a code handler:

@@ -301,14 +301,16 @@ E0000000 80008000 //end
             Dialogs.Auto = (_, _) => null;
             w.WiiVMC.IsChecked = true;
             T("wii-vmc: cancel unticks", w.WiiVMC.IsChecked != true);
-            // --- sharp picture (Wii): off by default, goes into the options, and needs the rebuilt disc like the video mode patch
-            T("wii-sharp: off by default", w.WiiSharp.IsChecked != true && !w.GatherOptions("/tmp/out").SharpFilter);
-            w.WiiSharp.IsChecked = true;
-            T("wii-sharp: ticked goes into the options", w.GatherOptions("/tmp/out").SharpFilter);
+            // --- sharp picture (Wii): on by default, goes into the options, needs the rebuilt disc like the video mode patch, and keeps the user's choice
+            T("wii-sharp: on by default and in the options", w.WiiSharp.IsChecked == true && w.GatherOptions("/tmp/out").SharpFilter);
             w.DisableTrimming.IsChecked = true;
             T("wii-sharp: not trimming turns it off", w.WiiSharp.IsChecked != true && !w.WiiSharp.IsEnabled && !w.GatherOptions("/tmp/out").SharpFilter);
             w.DisableTrimming.IsChecked = false;
-            T("wii-sharp: trimming again enables it", w.WiiSharp.IsEnabled);
+            T("wii-sharp: trimming again turns it back on", w.WiiSharp.IsEnabled && w.WiiSharp.IsChecked == true);
+            w.WiiSharp.IsChecked = false; w.WiiSharp.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Avalonia.Controls.Primitives.ToggleButton.ClickEvent));
+            w.DisableTrimming.IsChecked = true; w.DisableTrimming.IsChecked = false;
+            T("wii-sharp: a box the user unticked stays unticked", w.WiiSharp.IsEnabled && w.WiiSharp.IsChecked != true && !w.GatherOptions("/tmp/out").SharpFilter);
+            w.WiiSharp.IsChecked = true; w.WiiSharp.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Avalonia.Controls.Primitives.ToggleButton.ClickEvent));
             w.WiiHomebrew.IsChecked = true;
             w.C2WPatchFlag.IsChecked = true;
             T("c2w: ancast field editable", w.SaveAncastKeyButton.IsEnabled && !w.AncastKey.IsReadOnly);

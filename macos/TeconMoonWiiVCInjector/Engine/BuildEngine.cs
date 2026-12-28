@@ -234,7 +234,10 @@ public static class BuildEngine
             var trimming = !(o.DisableTrimming && !o.ForceCC && cheats.Count == 0);
             if (trimming && NeedsFullDisc(GameHeader.ParseFile(game).RepoId))
                 Emit("Warning: this game freezes on the Wii U when its disc is trimmed (Super Paper Mario after the save slot, Pokemon Battle Revolution when a battle starts). " +
-                     "Tick 'Don't trim game output' and leave out Force CC, saved cheats and the video mode patch for it.");
+                     "Tick 'Don't trim game output' and leave out Force CC, saved cheats, the video mode patch and the sharp filter for it.");
+            // main.dol is only edited on the extract path below: with the disc left whole these two patches would be dropped without a word
+            if (!trimming && (o.VideoModeChange || o.SharpFilter))
+                Emit("Warning: the video mode patch and the sharp filter are skipped because the disc is not trimmed (they need the rebuilt disc).");
             // wit extract reads WBFS directly (the extracted tree is identical apart from the image-type line of setup.txt),
             // so the 6+ GB WBFS to ISO copy is only needed when the ISO itself is used without trimming.
             if (game.EndsWith(".wbfs", StringComparison.OrdinalIgnoreCase) && !trimming)
@@ -250,13 +253,22 @@ public static class BuildEngine
             exec(wit, ["extract", game, "--DEST", extract, "--psel", "data,-update", "-ovv"], null);
             if (o.ForceCC) exec(Tools.Native("getexttypepatcher"), [Path.Combine(extract, "sys", "main.dol"), "-nc"], null);
             if (cheats.Count > 0) ApplyWiiCheats(Path.Combine(extract, "sys", "main.dol"), cheats, work, ct);
-            if (o.VideoModeChange)
+            if (o.VideoModeChange || o.SharpFilter)
             {
                 var dolPath = Path.Combine(extract, "sys", "main.dol");
                 var dol = File.ReadAllBytes(dolPath);
-                var (found, changed) = VideoModePatcher.Patch(dol, o.VideoTarget);
-                Emit($"Video mode patch ({found} found, {changed} changed)");
-                if (found == 0) throw new InvalidOperationException("Video mode change: no video mode table found in main.dol, the game cannot be patched.");
+                if (o.VideoModeChange)
+                {
+                    var (found, changed) = VideoModePatcher.Patch(dol, o.VideoTarget);
+                    Emit($"Video mode patch ({found} found, {changed} changed)");
+                    if (found == 0) throw new InvalidOperationException("Video mode change: no video mode table found in main.dol, the game cannot be patched.");
+                }
+                if (o.SharpFilter)
+                {
+                    // after the video mode patch, so a table it made progressive is sharpened too
+                    var (found, changed) = VideoModePatcher.Sharpen(dol);
+                    Emit($"Sharp filter ({found} video mode tables found, {changed} changed){(found == 0 ? ": the game has no table to sharpen" : "")}");
+                }
                 File.WriteAllBytes(dolPath, dol);
             }
             string[] copy = ["copy", extract, "--DEST", iso, "-ovv", "--links", "--iso"];

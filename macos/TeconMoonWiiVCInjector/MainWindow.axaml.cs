@@ -185,6 +185,7 @@ public partial class MainWindow : Window
     {
         if (!_ready || WiiRetail.IsChecked != true) return;
         WiiVMC.IsEnabled = true;
+        WiiSharp.IsEnabled = true;
         Wiimmfi.IsEnabled = true;
         ProController.IsEnabled = true;
         ProController.SelectedIndex = (int)ProControllerMode.Auto;
@@ -215,7 +216,7 @@ public partial class MainWindow : Window
     private void WiiHomebrew_CheckedChanged(object? s, RoutedEventArgs e)
     {
         if (!_ready || WiiHomebrew.IsChecked != true) return;
-        Off(WiiVMC); Off(Wiimmfi); Off(ProController);
+        Off(WiiVMC); Off(WiiSharp); Off(Wiimmfi); Off(ProController);
         RepoDownload.IsEnabled = false;
         GameSourceButton.IsEnabled = true;
         GameSourceButton.Content = ButtonText("Browse...");
@@ -235,7 +236,7 @@ public partial class MainWindow : Window
     private async void WiiNAND_CheckedChanged(object? s, RoutedEventArgs e)
     {
         if (!_ready || WiiNAND.IsChecked != true) return;
-        Off(WiiVMC); Off(Wiimmfi); Off(ProController);
+        Off(WiiVMC); Off(WiiSharp); Off(Wiimmfi); Off(ProController);
         RepoDownload.IsEnabled = true;
         GameSourceButton.IsEnabled = false;
         GameSourceButton.Content = ButtonText("TitleID...");
@@ -282,7 +283,7 @@ public partial class MainWindow : Window
     private void GCRetail_CheckedChanged(object? s, RoutedEventArgs e)
     {
         if (!_ready || GCRetail.IsChecked != true) return;
-        Off(WiiVMC); Off(Wiimmfi); Off(ProController);
+        Off(WiiVMC); Off(WiiSharp); Off(Wiimmfi); Off(ProController);
         RepoDownload.IsEnabled = true;
         GameSourceButton.IsEnabled = true;
         GameSourceButton.Content = ButtonText("Browse...");
@@ -420,7 +421,7 @@ public partial class MainWindow : Window
             {
                 DisableTrimming.IsChecked = true; trimTickedByApp = true;
                 await Dialogs.Info(this, "This game freezes on the Wii U when its disc is trimmed, so \"Don't trim game output\" was ticked for you. " +
-                    "The video mode and Wiimmfi patches need a rebuilt disc and are turned off while it is ticked.", "Disc is not trimmed");
+                    "The video mode, sharp picture and Wiimmfi patches need a rebuilt disc and are turned off while it is ticked.", "Disc is not trimmed");
             }
             else if (!needs) ReleaseAutoTrim();
         }
@@ -892,8 +893,8 @@ public partial class MainWindow : Window
     {
         if (!_ready) return;
         if (!settingTrim) trimTickedByApp = false;
-        if (DisableTrimming.IsChecked == true || SystemType != "wii") { Off(WiiVMC); Off(Wiimmfi); }
-        else { WiiVMC.IsEnabled = true; Wiimmfi.IsEnabled = true; }
+        if (DisableTrimming.IsChecked == true || SystemType != "wii") { Off(WiiVMC); Off(WiiSharp); Off(Wiimmfi); }
+        else { WiiVMC.IsEnabled = true; WiiSharp.IsEnabled = true; Wiimmfi.IsEnabled = true; }
     }
 
 
@@ -960,6 +961,7 @@ public partial class MainWindow : Window
             C2wPatch = C2WPatchFlag.IsChecked == true,
             AncastKey = C2WPatchFlag.IsChecked == true ? AncastKey.Text ?? "" : "",
             VideoModeChange = WiiVMC.IsChecked == true,
+            SharpFilter = WiiSharp.IsChecked == true,
             VideoTarget = videoTarget,
         };
     }

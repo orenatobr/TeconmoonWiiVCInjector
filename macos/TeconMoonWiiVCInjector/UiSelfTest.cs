@@ -164,7 +164,7 @@ E0000000 80008000 //end
             T("homebrew: system/drc", w.SystemType == "dol" && w.DRCUSE == "65537");
             T("homebrew: gamepad radios cleared", w.NoGamePadEmu.IsChecked != true && !w.GamePadEmuLayout.IsEnabled && !w.LRPatch.IsEnabled);
             T("homebrew: enabled matrix", w.DisablePassthrough.IsEnabled && w.DisableGamePad.IsEnabled && w.C2WPatchFlag.IsEnabled
-                && !w.DisableTrimming.IsEnabled && !w.WiiVMC.IsEnabled && !w.Wiimmfi.IsEnabled && !w.RepoDownload.IsEnabled
+                && !w.DisableTrimming.IsEnabled && !w.WiiVMC.IsEnabled && !w.WiiSharp.IsEnabled && !w.Wiimmfi.IsEnabled && !w.RepoDownload.IsEnabled
                 && !w.Force43NINTENDONT.IsEnabled && !w.Force43NAND.IsEnabled && !w.GC2SourceButton.IsEnabled);
 
             w.GCRetail.IsChecked = true;
@@ -188,7 +188,7 @@ E0000000 80008000 //end
             Dialogs.Auto = (_, _) => "Yes";
             w.WiiRetail.IsChecked = true;
             T("wii: system/drc", w.SystemType == "wii" && w.DRCUSE == "1" && w.NoGamePadEmu.IsChecked == true && w.GamePadEmuLayout.IsEnabled);
-            T("wii: enabled matrix", w.WiiVMC.IsEnabled && w.Wiimmfi.IsEnabled && w.DisableTrimming.IsEnabled && w.RepoDownload.IsEnabled
+            T("wii: enabled matrix", w.WiiVMC.IsEnabled && w.WiiSharp.IsEnabled && w.Wiimmfi.IsEnabled && w.DisableTrimming.IsEnabled && w.RepoDownload.IsEnabled
                 && !w.Force43NINTENDONT.IsEnabled && !w.Force43NAND.IsEnabled && !w.GC2SourceButton.IsEnabled);
             T("wii: the cafe2wii patching option can be ticked (clock unlock for games that need CPU), and starts unticked",
                 w.C2WPatchFlag.IsEnabled && w.C2WPatchFlag.IsChecked != true);
@@ -301,6 +301,14 @@ E0000000 80008000 //end
             Dialogs.Auto = (_, _) => null;
             w.WiiVMC.IsChecked = true;
             T("wii-vmc: cancel unticks", w.WiiVMC.IsChecked != true);
+            // --- sharp picture (Wii): off by default, goes into the options, and needs the rebuilt disc like the video mode patch
+            T("wii-sharp: off by default", w.WiiSharp.IsChecked != true && !w.GatherOptions("/tmp/out").SharpFilter);
+            w.WiiSharp.IsChecked = true;
+            T("wii-sharp: ticked goes into the options", w.GatherOptions("/tmp/out").SharpFilter);
+            w.DisableTrimming.IsChecked = true;
+            T("wii-sharp: not trimming turns it off", w.WiiSharp.IsChecked != true && !w.WiiSharp.IsEnabled && !w.GatherOptions("/tmp/out").SharpFilter);
+            w.DisableTrimming.IsChecked = false;
+            T("wii-sharp: trimming again enables it", w.WiiSharp.IsEnabled);
             w.WiiHomebrew.IsChecked = true;
             w.C2WPatchFlag.IsChecked = true;
             T("c2w: ancast field editable", w.SaveAncastKeyButton.IsEnabled && !w.AncastKey.IsReadOnly);
@@ -934,6 +942,11 @@ E0000000 80008000 //end
                 gsPal.ProgressiveScan == true && gsPal.PatchPal50 == false
                 && new GameSettings { PatchPal50 = true }.ToIni("X", "Y").Contains("[Teconmoon]\nPatchPAL50 = True\n") && !new GameSettings { PatchPal50 = true }.IsEmpty
                 && GameSettings.Parse(new GameSettings { PatchPal50 = true, ProgressiveScan = true }.ToIni("X", "Y")) is { PatchPal50: true, ProgressiveScan: true });
+            var gsSharp = GameSettings.Parse("[Teconmoon]\nSharp = False\n");
+            T("game settings: Sharp is read, written in its own section and read back",
+                gsSharp.Sharp == false && !gsSharp.IsEmpty && GameSettings.Parse("Sharp = true").Sharp == true && GameSettings.Parse("Sharp = maybe").Sharp == null
+                && new GameSettings { Sharp = false }.ToIni("X", "Y").Contains("[Teconmoon]\nSharp = False\n")
+                && GameSettings.Parse(new GameSettings { Sharp = false, VideoMode = "NTSC" }.ToIni("X", "Y")) is { Sharp: false, VideoMode: "NTSC" });
             var gsVm = GameSettings.Parse("[Teconmoon]\nVideoMode = pal50\nDeflicker = False\n");
             T("game settings: VideoMode and Deflicker are read, written and read back",
                 gsVm.VideoMode == "PAL50" && gsVm.Deflicker == false && GameSettings.Parse("VideoMode = PAL576").VideoMode == null

@@ -13,7 +13,7 @@ namespace TeconMoonWiiVCInjector;
 public sealed class GameSettingsWindow : Window
 {
     readonly string _id, _name, _id4;
-    readonly ComboBox _fullscreen, _hack, _progressive, _skipIpl, _patchPal50, _videoMode, _deflicker, _codes, _scale, _offset;
+    readonly ComboBox _fullscreen, _hack, _progressive, _skipIpl, _patchPal50, _videoMode, _deflicker, _sharp, _codes, _scale, _offset;
     readonly TextBox _preview = new() { IsReadOnly = true, AcceptsReturn = true, MinHeight = 120, FontFamily = new FontFamily("Menlo,Monaco,monospace"), FontSize = 12 };
 
     static ComboBox Combo(params string[] items)
@@ -40,6 +40,7 @@ public sealed class GameSettingsWindow : Window
         _patchPal50 = Combo("Nintendont setting", "On", "Off");
         _videoMode = Combo("Nintendont setting", "Auto (the game decides)", "PAL50 (stay at 50 Hz)", "PAL60", "NTSC", "MPAL");
         _deflicker = Combo("Nintendont setting", "On", "Off");
+        _sharp = Combo("Nintendont setting", "On", "Off");
         _scale = Combo("Nintendont setting", "40", "50", "60", "70", "80", "90", "100");
         _offset = Combo("Nintendont setting", "-20", "-15", "-10", "-5", "0", "5", "10", "15", "20");
         _codes = Combo("Widescreen cheats", "On: copied to the card", "Off: stretch only");
@@ -76,10 +77,11 @@ public sealed class GameSettingsWindow : Window
         _patchPal50.SelectedIndex = ToIndex(existing.PatchPal50);
         _videoMode.SelectedIndex = existing.VideoMode == null ? 0 : Array.IndexOf(GameSettings.VideoModes, existing.VideoMode) + 1;
         _deflicker.SelectedIndex = ToIndex(existing.Deflicker);
+        _sharp.SelectedIndex = ToIndex(existing.Sharp);
         _scale.SelectedIndex = existing.VideoScale is { } sc ? 1 + Math.Clamp((sc - 40 + 5) / 10, 0, 6) : 0;
         _offset.SelectedIndex = existing.VideoOffset is { } of ? 1 + Math.Clamp((of + 20 + 2) / 5, 0, 8) : 0;
         _codes.SelectedIndex = existing.Widescreen == false ? 2 : existing.Widescreen == true ? 1 : 0;
-        foreach (var c in new[] { _fullscreen, _hack, _progressive, _skipIpl, _patchPal50, _videoMode, _deflicker, _codes, _scale, _offset }) c.SelectionChanged += (_, _) => UpdatePreview();
+        foreach (var c in new[] { _fullscreen, _hack, _progressive, _skipIpl, _patchPal50, _videoMode, _deflicker, _sharp, _codes, _scale, _offset }) c.SelectionChanged += (_, _) => UpdatePreview();
 
         Content = new StackPanel
         {
@@ -94,6 +96,7 @@ public sealed class GameSettingsWindow : Window
                 Row("Patch PAL50", "A PAL game's 50 Hz mode is patched to 60 Hz. Also ignored on PAL discs unless set On here; it was part of the setup that delayed the sound.", _patchPal50),
                 Row("Video mode", "Forces the video mode. PAL50 keeps a PAL game at 50 Hz, where the sound was in sync. A mode of 60 Hz is kept on a PAL disc when set here.", _videoMode),
                 Row("Deflicker filter", "Only with a forced video mode. Off is sharper on interlaced output (the default filter blurs it a little), but thin lines may flicker.", _deflicker),
+                Row("Sharp filter", "The vertical filter of the copy to the screen keeps 62 of 64 parts of each line instead of blurring 3 or 7 lines. The Teconmoon Nintendont has it on for every game (not for interlaced or anti-aliased modes); Off is for a game it darkens.", _sharp),
                 Row("Widescreen cheats (stretch only)", "Off leaves the widescreen cheats (16:9, aspect) out of the Gecko file on the card (kept: the other cheats of a saved cheat list; a game with only a .gct and no saved list gets no file at all), so the Wii U only stretches the 4:3 picture to the whole 16:9 screen (set Fullscreen to 16:9 too). Use it when a widescreen code leaves black bars or shifts the picture.", _codes),
                 Row("Video width (stretch)", "How much of the 720 pixel signal the picture covers: 40 is the normal 640 and also puts the picture back in the middle when the game shifts it to one side (Sonic Adventure DX). Wider shrinks the black side bars and cuts the edges. 110 and 120 gave a black screen in Super Mario Sunshine, so they are not offered.", _scale),
                 Row("Video offset", "Moves the picture left (negative) or right, in steps of 5. For a picture shifted to one side, where the loss on one edge is the same as the black bar on the other.", _offset),
@@ -114,7 +117,7 @@ public sealed class GameSettingsWindow : Window
     {
         Fullscreen = FromIndex(_fullscreen), WidescreenHack = FromIndex(_hack), ProgressiveScan = FromIndex(_progressive), SkipIpl = FromIndex(_skipIpl),
         PatchPal50 = FromIndex(_patchPal50),
-        VideoMode = _videoMode.SelectedIndex > 0 ? GameSettings.VideoModes[_videoMode.SelectedIndex - 1] : null, Deflicker = FromIndex(_deflicker),
+        VideoMode = _videoMode.SelectedIndex > 0 ? GameSettings.VideoModes[_videoMode.SelectedIndex - 1] : null, Deflicker = FromIndex(_deflicker), Sharp = FromIndex(_sharp),
         Widescreen = _codes.SelectedIndex switch { 1 => true, 2 => false, _ => null },
         VideoScale = _scale.SelectedIndex > 0 ? 40 + (_scale.SelectedIndex - 1) * 10 : null,
         VideoOffset = _offset.SelectedIndex > 0 ? -20 + (_offset.SelectedIndex - 1) * 5 : null,
@@ -158,6 +161,6 @@ public sealed class GameSettingsWindow : Window
         if (_id4 == "" || !File.Exists(GameSettings.PathFor(_id4))) { await Dialogs.Info(this, "No settings are saved for this game.", "Nothing saved"); return; }
         if (!await Dialogs.Ask(this, "Delete the saved settings of this game? A copy already on the SD card stays there.", "Remove")) return;
         File.Delete(GameSettings.PathFor(_id4));
-        _fullscreen.SelectedIndex = _hack.SelectedIndex = _progressive.SelectedIndex = _skipIpl.SelectedIndex = _patchPal50.SelectedIndex = _videoMode.SelectedIndex = _deflicker.SelectedIndex = 0;
+        _fullscreen.SelectedIndex = _hack.SelectedIndex = _progressive.SelectedIndex = _skipIpl.SelectedIndex = _patchPal50.SelectedIndex = _videoMode.SelectedIndex = _deflicker.SelectedIndex = _sharp.SelectedIndex = 0;
     }
 }

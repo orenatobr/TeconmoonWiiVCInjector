@@ -17,6 +17,10 @@ public static class VideoModePatcher
     private const int FormatNtsc = 0, FormatPal = 1, FormatEurgb60 = 5;
     private static readonly byte[] FilterProg = { 0, 0, 21, 22, 21, 0, 0 };
     private static readonly byte[] FilterInt = { 7, 7, 12, 12, 12, 7, 7 };
+    // The sharpest filter that still sums to 64 (each weight has 6 bits, so 64 for the middle line does not fit); same as SharpFilter.h of the Teconmoon Nintendont.
+    private static readonly byte[] FilterSharp = { 0, 0, 1, 62, 1, 0, 0 };
+    // The blurring filters of the SDK and libogc tables: deflicker (SDK), deflicker (libogc) and the plain 3 line filter.
+    private static readonly byte[][] FilterBlur = { new byte[] { 8, 8, 10, 12, 10, 8, 8 }, FilterInt, FilterProg };
 
     private static int U16(byte[] b, int o) => (b[o] << 8) | b[o + 1];
     private static uint U32(byte[] b, int o) => (uint)((b[o] << 24) | (b[o + 1] << 16) | (b[o + 2] << 8) | b[o + 3]);
@@ -88,6 +92,28 @@ public static class VideoModePatcher
             uint now = (format << 2) | mode;
             if (now != tv || from576 != to576 || toProg || toInt) changed++;
             P32(dol, p + TvMode, now);
+            p += Size - 4;
+        }
+        return (found, changed);
+    }
+
+    /// <summary>
+    /// Gives the tables the sharp vertical filter of the copy to the frame buffer (<c>GXSetCopyFilter</c>), the one blur the injector can remove:
+    /// a table with a deflicker or plain filter keeps 62 of 64 parts of its own line. Tables with anti-aliasing (the filter blends the samples) and
+    /// interlaced tables (the deflicker filter hides the twitter of the lines, found on a console) are left alone. Returns (tablesFound, tablesChanged).
+    /// </summary>
+    public static (int Found, int Changed) Sharpen(byte[] dol)
+    {
+        int found = 0, changed = 0;
+        for (int p = 0; p + Size <= dol.Length; p += 4)
+        {
+            if (!IsMode(dol, p)) continue;
+            found++;
+            if (dol[p + Aa] == 0 && (U32(dol, p + TvMode) & 3) != 0 && FilterBlur.Any(f => dol.AsSpan(p + Filter, 7).SequenceEqual(f)))
+            {
+                FilterSharp.CopyTo(dol, p + Filter);
+                changed++;
+            }
             p += Size - 4;
         }
         return (found, changed);

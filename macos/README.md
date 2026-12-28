@@ -65,6 +65,13 @@ or a failed build is skipped and listed in the final summary; the other games st
 - Settings and keys are stored in `~/Library/Application Support/TeconMoonWiiVCInjector/settings.json` instead of the registry.
 - Wii-VMC: the external wii-vmc.exe window is replaced by a dialog that picks the target video mode
   (NTSC 480i, PAL60, PAL50, 480p). It patches the video mode tables of the game's main.dol (experimental).
+- Sharp picture (Wii Retail, off by default, experimental): gives the video mode tables of the game's main.dol the sharp vertical filter `0,0,1,62,1,0,0` (the filter of the copy to the frame buffer, `GXSetCopyFilter`),
+  the same rule as the Teconmoon Nintendont's `Sharp` for GameCube: tables with anti-aliasing and interlaced tables are left alone (the deflicker filter hides the twitter of the lines, found on a console), and so are
+  filters that are not a known blurring one. It runs after the video mode patch, so a table made 480p is sharpened too. Like the video mode patch it edits `main.dol`, so it needs the rebuilt disc and is turned off
+  while "Don't trim game output" is ticked (the build log warns when both reach the engine). Checked on synthetic tables and on the tables of the libogc and SDK based DOLs in this repo (interlaced `8,8,10,12,10,8,8`,
+  progressive `0,0,21,22,21,0,0`); no commercial Wii `main.dol` was on the machine and it has not run on a console.
+- What cannot be sharpened from here: the texture filter (linear or nearest) is chosen by the game for each texture and GX has no "sharp" texture filter, so forcing nearest only makes the textures blocky; it is a
+  Dolphin option (Force Texture Filtering), not something a WUP or Nintendont can set on the real GPU. The Wii U's own upscaling of the vWii picture is not reachable from a package either.
 - C2W patch: ported to C# (`Engine/C2wPatcher.cs`, from FIX94's c2w_patcher). Needs your own ancast key. Verified only on a synthetic image.
 - Wii NKit and NASOS input (the original's NKit converter) is not supported on macOS; use ISO or WBFS.
 - GameCube images can be an ISO/GCM, a `.ciso`, a `.rvz` or a GameCube `.nkit.iso`. The build turns them into the plain `game.iso` that Nintendont expects
@@ -84,7 +91,7 @@ or a failed build is skipped and listed in the final summary; the other games st
 
 The button "Game settings..." (GC Retail mode, under the cheat codes button) sets options for one game only, in the format of Dolphin's GameINI. Each option can follow the Nintendont
 setting, be forced on or be forced off: Fullscreen (`AspectRatio = 1` or `2`, Nintendont's "WiiU Widescreen"), Widescreen hack (`wideScreenHack`, "Force Widescreen"), Progressive scan
-(`ProgressiveScan`, "Force Progressive"), Skip IPL (`SkipIPL`), and three keys of this app that Dolphin does not have: Patch PAL50 (`PatchPAL50`), Video mode (`VideoMode`: Auto, PAL50, PAL60, NTSC or MPAL) and the Deflicker filter (`Deflicker`, with a forced video mode). The window shows the text of the file. "Save" keeps it in `~/Library/Application Support/TeconMoonWiiVCInjector/gamesettings/<id4>.ini`,
+(`ProgressiveScan`, "Force Progressive"), Skip IPL (`SkipIPL`), and three keys of this app that Dolphin does not have: Patch PAL50 (`PatchPAL50`), Video mode (`VideoMode`: Auto, PAL50, PAL60, NTSC or MPAL) the Deflicker filter (`Deflicker`, with a forced video mode) and Sharp (`Sharp`: the Teconmoon Nintendont has the sharp vertical filter on for every game, `False` turns it off for a game it darkens, like Sphinx and the Cursed Mummy). The window shows the text of the file. "Save" keeps it in `~/Library/Application Support/TeconMoonWiiVCInjector/gamesettings/<id4>.ini`,
 "Copy to SD card..." puts it at `teconmoon/<id4>.ini` on the card, and installing Nintendont from the SD Card menu copies every saved file. The Teconmoon Nintendont applies it when that game
 starts, also from a WUP, without rebuilding the WUP and without changing `nincfg.bin` (see `nintendont-teconmoon/README.md`).
 

@@ -301,6 +301,40 @@ internal static class SelfTest
         Check("wup hash tree H1 level gets one extra zero group for a multiple of 16 blocks (48272 blocks, a full Wii disc)",
             new[] { 16, 17, 48272 }.Select(n => WupValidator.Level(new byte[n][].Select(_ => new byte[20]).ToArray(), true).Length).SequenceEqual(new[] { 2, 3, 3018 })
             && WupValidator.Level(new byte[16][].Select(_ => new byte[20]).ToArray(), true)[1].SequenceEqual(System.Security.Cryptography.SHA1.HashData(new byte[320])));
+        // sharp filter: only a non interlaced, not anti-aliased table with a known blurring filter changes, and its taps keep summing to 64
+        {
+            byte[] Tab(uint tv, byte aa, byte[] taps) { var m = Mode(tv, 480, 480, 0, 480, 0); m[25] = aa; taps.CopyTo(m, 50); return m; }
+            var sharp = new byte[] { 0, 0, 1, 62, 1, 0, 0 };
+            var cases = new (string Name, byte[] Table, bool Changes)[]
+            {
+                ("progressive, libogc deflicker taps", Tab(2, 0, new byte[] { 7, 7, 12, 12, 12, 7, 7 }), true),
+                ("progressive, SDK deflicker taps", Tab(2, 0, new byte[] { 8, 8, 10, 12, 10, 8, 8 }), true),
+                ("progressive, plain 3 line taps", Tab(2, 0, new byte[] { 0, 0, 21, 22, 21, 0, 0 }), true),
+                ("double strike, deflicker taps", Tab(1, 0, new byte[] { 7, 7, 12, 12, 12, 7, 7 }), true),
+                ("interlaced keeps its deflicker taps", Tab(0, 0, new byte[] { 7, 7, 12, 12, 12, 7, 7 }), false),
+                ("anti-aliased table keeps its blending taps", Tab(2, 1, new byte[] { 8, 8, 10, 12, 10, 8, 8 }), false),
+                ("unknown taps are left alone", Tab(2, 0, new byte[] { 5, 5, 14, 26, 14, 0, 0 }), false),
+                ("already sharp stays as it is", Tab(2, 0, sharp), false),
+            };
+            foreach (var (name, table, changes) in cases)
+            {
+                var dol = new byte[0x40 + 60]; table.CopyTo(dol, 0x40);
+                var before = table[50..57];
+                var (found, changed) = VideoModePatcher.Sharpen(dol);
+                var taps = dol[(0x40 + 50)..(0x40 + 57)];
+                Check($"sharp filter: {name}", found == 1 && changed == (changes ? 1 : 0) && taps.Sum(t => t) == 64 && taps.SequenceEqual(changes ? sharp : before));
+            }
+            // two tables and some noise around them, and the video mode patch first (an interlaced table made progressive is sharpened too)
+            var two = new byte[0x200];
+            Mode(0, 480, 480, 0, 480, 0).CopyTo(two, 0x40);
+            Tab(2, 0, new byte[] { 0, 0, 21, 22, 21, 0, 0 }).CopyTo(two, 0x100);
+            var both = VideoModePatcher.Patch(two, VideoTarget.Progressive480);
+            var (f2, c2) = VideoModePatcher.Sharpen(two);
+            Check("sharp filter: after the 480p patch both tables are sharp", both.Found == 2 && f2 == 2 && c2 == 2
+                && two[(0x40 + 50)..(0x40 + 57)].SequenceEqual(sharp) && two[(0x100 + 50)..(0x100 + 57)].SequenceEqual(sharp));
+            var none = new byte[0x200];
+            Check("sharp filter: a DOL without a table reports nothing found", VideoModePatcher.Sharpen(none) == (0, 0));
+        }
         Check("wii ids", w.Hex == "52535045" && w.Text == "RSPE" && w.Packed == "0005000252535045");
         var d = Metadata.Ids("HAXX", "dol");
         Check("dol ids", d.Text == "BOOT" && d.Packed == "0005000248415858");

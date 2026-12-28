@@ -394,7 +394,7 @@
                   <CheckBox Name="Force43NAND" Content="Force 4:3 (vWii NAND Titles only)" />
                 </UniformGrid>
                 <CheckBox Name="WiiVMC" Content="Patch video mode (Wii Retail only, picks the mode when ticked, experimental)" />
-                <CheckBox Name="WiiSharp" Content="Sharp picture: sharpen the video filter of the game (Wii Retail only, experimental)" />
+                <CheckBox Name="WiiSharp" IsChecked="True" Content="Sharp picture: sharpen the video filter of the game (Wii Retail only, on by default)" />
                 <CheckBox Name="Wiimmfi" Content="Patch game to use the Wiimmfi server for online play (Wii Retail only)" />
               </StackPanel>
             </Border>

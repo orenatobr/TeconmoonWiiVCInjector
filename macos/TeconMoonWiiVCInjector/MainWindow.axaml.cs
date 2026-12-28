@@ -25,6 +25,8 @@ public partial class MainWindow : Window
     internal bool CommonKeyGood, TitleKeyGood, AncastKeyGood;
     internal string DRCUSE = "1", nfspatchflag = "";
     internal VideoTarget videoTarget = VideoTarget.Ntsc;
+    /// <summary>The sharp picture box is ticked by default; this keeps the user's choice while the box is off for another mode or an untrimmed disc.</summary>
+    bool sharpWanted = true;
     internal string GamePath = "", GC2Path = "", MainDolPath = "", BootSoundPath = "";
     internal long GameType;
 
@@ -50,6 +52,7 @@ public partial class MainWindow : Window
         Opened += (_, _) => ApplyStartState(Environment.GetEnvironmentVariable);
         Directory.CreateDirectory(TempSourcePath);
         WiiVMC.IsCheckedChanged += WiiVMC_CheckedChanged;
+        WiiSharp.Click += (_, _) => sharpWanted = WiiSharp.IsChecked == true;  // a click of the user only: Off() clears the box without being a choice
         _ready = true;
         // grey out the options that do not apply to the initial Wii Retail mode, like switching to it does
         WiiRetail_CheckedChanged(null, null!);
@@ -185,7 +188,7 @@ public partial class MainWindow : Window
     {
         if (!_ready || WiiRetail.IsChecked != true) return;
         WiiVMC.IsEnabled = true;
-        WiiSharp.IsEnabled = true;
+        WiiSharp.IsEnabled = true; WiiSharp.IsChecked = sharpWanted;
         Wiimmfi.IsEnabled = true;
         ProController.IsEnabled = true;
         ProController.SelectedIndex = (int)ProControllerMode.Auto;
@@ -894,7 +897,7 @@ public partial class MainWindow : Window
         if (!_ready) return;
         if (!settingTrim) trimTickedByApp = false;
         if (DisableTrimming.IsChecked == true || SystemType != "wii") { Off(WiiVMC); Off(WiiSharp); Off(Wiimmfi); }
-        else { WiiVMC.IsEnabled = true; WiiSharp.IsEnabled = true; Wiimmfi.IsEnabled = true; }
+        else { WiiVMC.IsEnabled = true; WiiSharp.IsEnabled = true; WiiSharp.IsChecked = sharpWanted; Wiimmfi.IsEnabled = true; }
     }
 
 

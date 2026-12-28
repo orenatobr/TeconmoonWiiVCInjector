@@ -65,7 +65,7 @@ or a failed build is skipped and listed in the final summary; the other games st
 - Settings and keys are stored in `~/Library/Application Support/TeconMoonWiiVCInjector/settings.json` instead of the registry.
 - Wii-VMC: the external wii-vmc.exe window is replaced by a dialog that picks the target video mode
   (NTSC 480i, PAL60, PAL50, 480p). It patches the video mode tables of the game's main.dol (experimental).
-- Sharp picture (Wii Retail, off by default, experimental): gives the video mode tables of the game's main.dol the sharp vertical filter `0,0,1,62,1,0,0` (the filter of the copy to the frame buffer, `GXSetCopyFilter`),
+- Sharp picture (Wii Retail, on by default, turned off while "Don't trim game output" is ticked, which includes Super Paper Mario and Pokemon Battle Revolution): gives the video mode tables of the game's main.dol the sharp vertical filter `0,0,1,62,1,0,0` (the filter of the copy to the frame buffer, `GXSetCopyFilter`),
   the same rule as the Teconmoon Nintendont's `Sharp` for GameCube: tables with anti-aliasing and interlaced tables are left alone (the deflicker filter hides the twitter of the lines, found on a console), and so are
   filters that are not a known blurring one. It runs after the video mode patch, so a table made 480p is sharpened too. Like the video mode patch it edits `main.dol`, so it needs the rebuilt disc and is turned off
   while "Don't trim game output" is ticked (the build log warns when both reach the engine). Checked on synthetic tables and on the tables of the libogc and SDK based DOLs in this repo (interlaced `8,8,10,12,10,8,8`,

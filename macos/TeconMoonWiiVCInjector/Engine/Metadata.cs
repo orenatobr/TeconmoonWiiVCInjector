@@ -46,14 +46,14 @@ internal static class Metadata
     static string Z(int n) => new('0', n);
     static string Esc(string s) => s.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;");
 
-    public static string AppXml(TitleIds ids)
+    public static string AppXml(TitleIds ids, ushort version = 0)
     {
         (string, string, int, string)[] rows =
         [
             ("version", "unsignedInt", 4, "16"),
             ("os_version", "hexBinary", 8, "000500101000400A"),
             ("title_id", "hexBinary", 8, ids.Packed),
-            ("title_version", "hexBinary", 2, "0000"),
+            ("title_version", "hexBinary", 2, version.ToString("X4")),
             ("sdk_version", "unsignedInt", 4, "21204"),
             ("app_type", "hexBinary", 4, "8000002E"),
             ("group_id", "hexBinary", 4, ids.Hex),
@@ -67,7 +67,7 @@ internal static class Metadata
 
     static readonly string[] Langs = ["ja", "en", "fr", "de", "it", "es", "zhs", "ko", "nl", "pt", "ru", "zht"];
 
-    public static string MetaXml(TitleIds ids, string line1, string? line2, string drcUse)
+    public static string MetaXml(TitleIds ids, string line1, string? line2, string drcUse, ushort version = 0)
     {
         var longName = string.IsNullOrEmpty(line2) ? line1 : line1 + "\n" + line2;
         var rows = new List<(string Name, string Type, int Len, string Val)>
@@ -86,7 +86,7 @@ internal static class Metadata
             ("launching_flag", "hexBinary", 4, "00000004"),
             ("install_flag", "hexBinary", 4, "00000000"),
             ("closing_msg", "unsignedInt", 4, "0"),
-            ("title_version", "unsignedInt", 4, "0"),
+            ("title_version", "unsignedInt", 4, version.ToString()),
             ("title_id", "hexBinary", 8, ids.Packed),
             ("group_id", "hexBinary", 4, ids.Hex),
             ("boss_id", "hexBinary", 8, Z(16)),

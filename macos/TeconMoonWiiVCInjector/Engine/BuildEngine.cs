@@ -1,3 +1,5 @@
+using System.Buffers.Binary;
+using System.Security.Cryptography;
 using System.Text;
 
 namespace TeconMoonWiiVCInjector;
@@ -76,9 +78,7 @@ public static class BuildEngine
             P(52, "Generating app.xml and meta.xml");
             var gameId = o.System == "wiiware" ? o.WiiwareTitle : Metadata.ReadGameId(o.GamePath);
             var ids = o.System == "wiiware" ? Metadata.WiiwareIds(gameId) : Metadata.Ids(gameId, o.System);
-            var utf8 = new UTF8Encoding(false);
-            File.WriteAllText(Path.Combine(buildDir, "code", "app.xml"), Metadata.AppXml(ids), utf8);
-            File.WriteAllText(Path.Combine(buildDir, "meta", "meta.xml"), Metadata.MetaXml(ids, o.Title1, o.Title2, o.DrcUse), utf8);
+            WriteMetadata(buildDir, ids, o.Title1, o.Title2, o.DrcUse);
 
             P(53, "Converting all image sources to expected TGA specification...");
             var meta = Path.Combine(buildDir, "meta");
@@ -145,15 +145,7 @@ public static class BuildEngine
             Exec(Tools.Java(), ["-jar", packer, "-in", "BUILDDIR", "-out", outPath, "-encryptKeyWith", o.CommonKey], work);
             foreach (var f in new[] { "title.tmd", "title.tik", "title.cert" })
                 if (!File.Exists(Path.Combine(outPath, f))) throw new InvalidOperationException($"NUSPacker did not produce {f}.");
-            // The original app packs with nuspacker.exe 0.4, which leaves the two SHA-256 fields of the TMD (the hash of the
-            // content infos at 0x1E4 and the hash of the content records at 0x208) zero; the 0.3-i jar fills them in. A run of
-            // both tools on the same input (workflow windows-reference) showed this is the only difference besides random
-            // ticket bytes, so match the original that is known to install.
-            var tmdPath = Path.Combine(outPath, "title.tmd");
-            var tmdBytes = File.ReadAllBytes(tmdPath);
-            Array.Clear(tmdBytes, 0x1E4, 0x20);
-            Array.Clear(tmdBytes, 0x208, 0x20);
-            File.WriteAllBytes(tmdPath, tmdBytes);
+            FinishPackage(outPath);
             P(96, "Validating the WUP package...");
             var report = WupValidator.Validate(outPath, o.CommonKey);
             foreach (var l in report.Info) Emit("[wup] " + l);
@@ -168,6 +160,48 @@ public static class BuildEngine
             return outPath;
         }
         finally { try { Directory.Delete(work, true); } catch { } }
+    }
+
+    /// <summary>Writes the app.xml and meta.xml of the folder to be packed.</summary>
+    internal static void WriteMetadata(string buildDir, TitleIds ids, string line1, string? line2, string drcUse)
+    {
+        // Installed over the same title, the console keeps the file table it already has (WUP Installer GX2 only installs),
+        // so the new content is read at the old offsets. A higher title version here and new content ids (FinishPackage)
+        // make it take the new table. Both together worked on a console with the UWUVCI app's packages; neither was tried alone.
+        // ponytail: the version is the hours since 2026, so two packages of one hour share it, and its 16 bits end in mid 2033.
+        var version = checked((ushort)(DateTime.UtcNow - new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalHours);
+        var utf8 = new UTF8Encoding(false);
+        File.WriteAllText(Path.Combine(buildDir, "code", "app.xml"), Metadata.AppXml(ids, version), utf8);
+        File.WriteAllText(Path.Combine(buildDir, "meta", "meta.xml"), Metadata.MetaXml(ids, line1, line2, drcUse, version), utf8);
+    }
+
+    /// <summary>What the package needs after NUSPacker: content ids of its own, and the two TMD hashes of the original packer.</summary>
+    internal static void FinishPackage(string package)
+    {
+        // The original app packs with nuspacker.exe 0.4, which leaves the two SHA-256 fields of the TMD (the hash of the
+        // content infos at 0x1E4 and the hash of the content records at 0x208) zero; the 0.3-i jar fills them in. A run of
+        // both tools on the same input (workflow windows-reference) showed this is the only difference besides random
+        // ticket bytes, so match the original that is known to install.
+        var path = Path.Combine(package, "title.tmd");
+        var tmd = File.ReadAllBytes(path);
+        // NUSPacker numbers the contents 0, 1, 2... in every package, and an id is also the file name. The upper half of the new
+        // ids comes from the content records; the lower half stays, as the IVs are made from it (WupValidator, procon, fix_wup).
+        var records = tmd.AsSpan(0xB04, 0x30 * BinaryPrimitives.ReadUInt16BigEndian(tmd.AsSpan(0x1DE)));
+        var prefix = (BinaryPrimitives.ReadUInt32BigEndian(SHA256.HashData(records)) & 0x7FFF0000) | 0x10000;
+        for (var at = 0; at < records.Length; at += 0x30)
+        {
+            var old = BinaryPrimitives.ReadUInt32BigEndian(records[at..]);
+            var id = prefix | (old & 0xFFFF);
+            BinaryPrimitives.WriteUInt32BigEndian(records[at..], id);
+            foreach (var extension in new[] { ".app", ".h3" })
+            {
+                var file = Path.Combine(package, $"{old:X8}{extension}");
+                if (File.Exists(file)) File.Move(file, Path.Combine(package, $"{id:X8}{extension}"));
+            }
+        }
+        Array.Clear(tmd, 0x1E4, 0x20);
+        Array.Clear(tmd, 0x208, 0x20);
+        File.WriteAllBytes(path, tmd);
     }
 
     /// <summary>Retail Wii common key (public). Checked by decrypting the first block of a disc partition: it starts with the game id.</summary>

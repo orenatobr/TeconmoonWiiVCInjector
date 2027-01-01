@@ -245,9 +245,8 @@ internal static class SelfTest
 
             // placeholders for what the Nintendo base files and the image step would put there, so that the package is complete
             var ids = Metadata.Ids("R8PP", "wii");
-            File.WriteAllText(Path.Combine(build, "code", "app.xml"), Metadata.AppXml(ids));
             File.WriteAllText(Path.Combine(build, "code", "cos.xml"), "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<app type=\"complex\" access=\"777\"><version type=\"unsignedInt\" length=\"4\">1</version></app>");
-            File.WriteAllText(Path.Combine(build, "meta", "meta.xml"), Metadata.MetaXml(ids, "Toolchain", null, "1"));
+            BuildEngine.WriteMetadata(build, ids, "Toolchain", null, "1");
             foreach (var f in new[] { "code/fw.tmd", "code/rvlt.tik", "code/rvlt.tmd", "code/frisbiiU.rpx", "code/nn_hai_user.rpl", "meta/iconTex.tga", "meta/bootTvTex.tga", "meta/bootDrcTex.tga" })
                 File.WriteAllBytes(Path.Combine(build, f), new byte[512]);
             var outDir = Path.Combine(tmp, "pkg"); Directory.CreateDirectory(outDir);
@@ -256,6 +255,17 @@ internal static class SelfTest
             Check("toolchain: NUSPacker writes title.tmd, title.tik and title.cert", new[] { "title.tmd", "title.tik", "title.cert" }.All(f => File.Exists(Path.Combine(outDir, f))));
             if (File.Exists(Path.Combine(outDir, "title.tmd")))
             {
+                BuildEngine.FinishPackage(outDir);
+                // a package made now must install over an older one of the same title (WUP Installer GX2 only installs):
+                // newer title version, and content ids of its own, with the low 16 bits of NUSPacker's, which the IVs use
+                var tmd = File.ReadAllBytes(Path.Combine(outDir, "title.tmd"));
+                var version = tmd[0x1DC] << 8 | tmd[0x1DD];
+                var ids16 = Enumerable.Range(0, tmd[0x1DE] << 8 | tmd[0x1DF]).Select(i => System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(tmd.AsSpan(0xB04 + 0x30 * i))).ToList();
+                var hours = (DateTime.UtcNow - new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalHours;
+                Check("toolchain: the TMD title version is the hours since 2026, so a rebuild is newer", Math.Abs(version - hours) < 2, $"version {version}");
+                Check("toolchain: the content ids are not NUSPacker's 0, 1, 2", ids16.All(id => id >> 16 != 0), string.Join(" ", ids16.Select(id => id.ToString("X8"))));
+                Check("toolchain: the content files carry the new ids", ids16.All(id => File.Exists(Path.Combine(outDir, $"{id:X8}.app"))) && Directory.GetFiles(outDir, "*.app").Length == ids16.Count);
+                Check("toolchain: the two TMD hashes stay zero, like the original packer's", !tmd.AsSpan(0x1E4, 0x20).ContainsAnyExcept((byte)0) && !tmd.AsSpan(0x208, 0x20).ContainsAnyExcept((byte)0));
                 var rep = WupValidator.Validate(outDir, commonKey);
                 // the TGA files are placeholders, everything else (TMD, ticket, content hashes, FST, XML, NFS header) is real
                 var bad = rep.Errors.Where(er => !er.Contains(".tga")).ToList();

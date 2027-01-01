@@ -187,6 +187,15 @@ The app ticks "Don't trim game output" for them when the game is loaded, and the
 in the package and the validator accepts it: the packer adds one all-zero group to the H1 hash level when the block count is a multiple of 16 (a full Wii disc has 48272 blocks), and the validator now expects it.
 Both games ran on a real Wii U (EUR console, EUR discs, untrimmed). The USA discs untrimmed were not tried on a console, so the region was not ruled out as a second cause.
 
+## Installing over an older package
+
+A package can be installed over an earlier build of the same game with WUP Installer GX2, without deleting the title first. That installer only installs, so
+the console would keep the old file table and read the new content at the old offsets (the install fails near the end, or the title does not start). Each
+package therefore has a higher title version (the hours since 2026) and its own content ids.
+
+- A title installed from a package built by 1.12.1 or earlier has version 0: the first new package goes over it.
+- Two packages built in the same hour have the same version. Do not install one over the other: delete the title in Data Management first.
+
 ## Checks
 
 - `WIIVC_SNAPSHOT=out.png [WIIVC_TAB=n] dotnet bin/Release/net10.0/TeconMoonWiiVCInjector.dll` renders a tab to a PNG and exits.

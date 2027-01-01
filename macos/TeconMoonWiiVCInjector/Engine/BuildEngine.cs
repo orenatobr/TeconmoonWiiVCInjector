@@ -167,7 +167,7 @@ public static class BuildEngine
     {
         // Installed over the same title, the console keeps the file table it already has (WUP Installer GX2 only installs),
         // so the new content is read at the old offsets. A higher title version here and new content ids (FinishPackage)
-        // make it take the new table. Proven on a console with both together; either one alone was never tried.
+        // make it take the new table. Both together worked on a console with the UWUVCI app's packages; neither was tried alone.
         // ponytail: the version is the hours since 2026, so two packages of one hour share it, and its 16 bits end in mid 2033.
         var version = checked((ushort)(DateTime.UtcNow - new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalHours);
         var utf8 = new UTF8Encoding(false);
